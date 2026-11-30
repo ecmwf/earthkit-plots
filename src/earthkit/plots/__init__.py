@@ -55,6 +55,7 @@ __all__ = [
     "climatology",
     "Climatology",
     "Tephigram",
+    "Hodograph",
     "SkewT",
     "Emagram",
     "quickplot",
@@ -99,4 +100,8 @@ def __getattr__(name):
         from earthkit.plots.thermodynamic import diagrams
 
         return getattr(diagrams, name)
+    if name == "Hodograph":
+        from earthkit.plots.thermodynamic.hodograph import Hodograph
+
+        return Hodograph
     raise AttributeError(f"module 'earthkit.plots' has no attribute {name!r}")

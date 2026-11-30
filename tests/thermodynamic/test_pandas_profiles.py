@@ -102,7 +102,7 @@ def test_extract_dataframe(sounding):
 def test_temperature_from_dataframe(sounding):
     d = Tephigram()
     d.temperature(sounding, column="airTemperature", p="pressure", units="K", p_units="Pa")
-    (line,) = [ln for ln in d.ax.lines if ln.get_label() == "Temperature"]
+    (line,) = (ln for ln in d.ax.lines if ln.get_label() == "Temperature")
     np.testing.assert_allclose(line.get_xdata(), np.array([300.0, 285.0, 260.0, 240.0]) - K)
     np.testing.assert_allclose(line.get_ydata(), [1000, 850, 500, 300])
 
@@ -125,5 +125,5 @@ def test_series_still_supported(sounding):
     t = sounding.dropna(subset=["airTemperature"])
     d = Tephigram()
     d.temperature(t["airTemperature"], p=t["pressure"], units="K", p_units="Pa")
-    (line,) = [ln for ln in d.ax.lines if ln.get_label() == "Temperature"]
+    (line,) = (ln for ln in d.ax.lines if ln.get_label() == "Temperature")
     np.testing.assert_allclose(line.get_ydata(), [1000, 850, 500, 300])

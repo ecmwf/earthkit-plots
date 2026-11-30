@@ -68,3 +68,12 @@ def test_tephigram_list_data():
 @pytest.mark.mpl_image_compare(style=schema.to_stylesheet())
 def test_skewt_list_data():
     return _plot_sounding(ekp.SkewT())
+
+
+@pytest.mark.mpl_image
+@pytest.mark.mpl_image_compare(style=schema.to_stylesheet())
+def test_hodograph_list_data():
+    hodo = ekp.Hodograph()
+    hodo.wind(U, V, p=WIND_PRESSURE, bins=[1050, 850, 500, 300, 200])
+    hodo.legend(loc="upper left")
+    return hodo.fig

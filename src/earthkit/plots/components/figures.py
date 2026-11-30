@@ -529,10 +529,10 @@ class Figure:
         return subplot
 
     def _add_thermo_diagram(self, cls_name, row, column, **kwargs):
-        from earthkit.plots.thermodynamic import diagrams
+        import earthkit.plots.thermodynamic as thermodynamic
 
         row, column = self._determine_row_column(row, column)
-        subplot = getattr(diagrams, cls_name)(
+        subplot = getattr(thermodynamic, cls_name)(
             row=row,
             column=column,
             figure=self,
@@ -608,6 +608,34 @@ class Figure:
         Emagram
         """
         return self._add_thermo_diagram("Emagram", row, column, **kwargs)
+
+    def add_hodograph(self, row=None, column=None, **kwargs):
+        """
+        Add a :class:`~earthkit.plots.thermodynamic.hodograph.Hodograph` subplot to the figure.
+
+        Parameters
+        ----------
+        row : int, optional
+            The row in which to place the subplot.
+        column : int, optional
+            The column in which to place the subplot.
+        **kwargs :
+            Passed to the :class:`~earthkit.plots.thermodynamic.hodograph.Hodograph`
+            constructor, e.g. ``max_speed`` and ``units``.
+
+        Returns
+        -------
+        Hodograph
+
+        Examples
+        --------
+        >>> fig = ekp.Figure(rows=1, columns=2)
+        >>> skewt = fig.add_skewt()
+        >>> hodo = fig.add_hodograph()
+        >>> hodo.wind(u, v, p=p)
+        >>> fig.show()
+        """
+        return self._add_thermo_diagram("Hodograph", row, column, **kwargs)
 
     def subplot_titles(self, *args, **kwargs):
         """

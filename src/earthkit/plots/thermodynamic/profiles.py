@@ -309,6 +309,95 @@ def dewpoint_from_relative_humidity(t, r):
 KNOTS_PER_MS = 3600.0 / 1852.0
 
 
+def _convert_wind(u, v, units, knots):
+    if units not in ("m/s", "knots"):
+        raise ValueError(f"units must be 'm/s' or 'knots', got {units!r}")
+    if knots and units == "m/s":
+        return u * KNOTS_PER_MS, v * KNOTS_PER_MS
+    if not knots and units == "knots":
+        return u / KNOTS_PER_MS, v / KNOTS_PER_MS
+    return u, v
+
+
+def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units="m/s", knots=False):
+    """
+    Prepare a wind profile from the columns of a DataFrame.
+
+    The returned DataFrame keeps all the columns of ``data`` (e.g. the constant
+    latitude and longitude of a station, for titles), with the wind
+    components in columns ``u`` and ``v``, indexed by pressure (hPa).
+
+    Parameters
+    ----------
+    data : pandas.DataFrame
+        The profile.
+    u, v, speed, direction : str or array-like, optional
+        The wind components, or the speed and meteorological direction
+        (degrees, the direction the wind blows from): names of columns, or values.
+    p : str or array-like, optional
+        The pressure: the name of a column, or the values. Defaults to the
+        index of ``data`` when it is named.
+    p_units : str
+        Units of the pressure when ``attrs["units"]`` does not give them. Default hPa.
+    units : {"m/s", "knots"}
+        Units of the wind. Default ``"m/s"``.
+    knots : bool
+        Return the components in knots rather than m/s.
+
+    Returns
+    -------
+    pandas.DataFrame
+    """
+    units_map = _units_mapping(data)
+    frame = data.copy()
+
+    if isinstance(p, str):
+        if p == frame.index.name and p not in frame.columns:
+            frame = frame.reset_index()
+        elif p not in frame.columns:
+            raise ValueError(f"Pressure column {p!r} not found; available columns are {list(frame.columns)}")
+        p_name = p
+    elif p is not None:
+        p_name = getattr(p, "name", None) or PRESSURE_COLUMN
+        frame[p_name] = p.to_numpy() if is_pandas(p) else np.asarray(p, dtype=float)
+    elif frame.index.name is not None:
+        p_name = frame.index.name
+        frame = frame.reset_index()
+    else:
+        raise ValueError("Give the pressure with p=: the name of a column, or the values")
+
+    def _values(spec, role):
+        if isinstance(spec, str):
+            if spec not in frame.columns:
+                raise ValueError(
+                    f"Column {spec!r} given for {role} not found; available columns are {list(frame.columns)}"
+                )
+            return frame[spec].to_numpy(dtype=float)
+        values = spec.to_numpy(dtype=float) if is_pandas(spec) else np.asarray(spec, dtype=float)
+        if values.shape != (len(frame),):
+            raise ValueError(f"{role} has {values.size} values but the profile has {len(frame)}")
+        return values
+
+    if u is not None and v is not None:
+        u_values, v_values = _values(u, "u"), _values(v, "v")
+    elif speed is not None and direction is not None:
+        from earthkit.meteo.wind import array as wind
+
+        u_values, v_values = wind.polar_to_xy(_values(speed, "speed"), _values(direction, "direction"))
+    else:
+        raise ValueError("Provide u and v, or speed and direction")
+    u_values, v_values = _convert_wind(np.asarray(u_values), np.asarray(v_values), units, knots)
+
+    frame["u"] = u_values
+    frame["v"] = v_values
+    frame[p_name] = pressure_to_hpa(frame[p_name].to_numpy(dtype=float), units_map.get(p_name) or p_units)
+    frame = frame.set_index(p_name)
+    wind_units = "knots" if knots else "m/s"
+    units_map.update({"u": wind_units, "v": wind_units, p_name: "hPa"})
+    frame.attrs = {**data.attrs, "units": units_map}
+    return frame
+
+
 def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units="m/s", knots=True):
     """
     Extract a wind profile as ``(u, v, p)`` arrays for :meth:`matplotlib.axes.Axes.barbs`.
@@ -348,10 +437,5 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
     if not np.array_equal(p_hpa, p_v):
         raise ValueError("The wind components must be on the same pressure levels")
 
-    if units not in ("m/s", "knots"):
-        raise ValueError(f"units must be 'm/s' or 'knots', got {units!r}")
-    if knots and units == "m/s":
-        u, v = u * KNOTS_PER_MS, v * KNOTS_PER_MS
-    elif not knots and units == "knots":
-        u, v = u / KNOTS_PER_MS, v / KNOTS_PER_MS
+    u, v = _convert_wind(u, v, units, knots)
     return u, v, p_hpa

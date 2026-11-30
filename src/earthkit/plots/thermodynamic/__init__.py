@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """
-Thermodynamic diagrams: tephigrams, skew-T log-p diagrams and emagrams.
+Thermodynamic diagrams (tephigrams, skew-T log-p diagrams and emagrams) and hodographs.
 
 The thermodynamic computations are done with earthkit-meteo, which is
 installed with ``pip install 'earthkit-plots[thermo]'``.
@@ -24,9 +24,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # pragma: no cover
     from earthkit.plots.thermodynamic.diagrams import Emagram, SkewT, Tephigram, ThermoDiagram
     from earthkit.plots.thermodynamic.grid import LineFamily, ThermoGrid
+    from earthkit.plots.thermodynamic.hodograph import Hodograph
     from earthkit.plots.thermodynamic.side_panel import SidePanel
 
-__all__ = ["ThermoDiagram", "Tephigram", "SkewT", "Emagram", "ThermoGrid", "LineFamily", "SidePanel"]
+__all__ = ["ThermoDiagram", "Tephigram", "SkewT", "Emagram", "ThermoGrid", "LineFamily", "SidePanel", "Hodograph"]
 
 _LAZY = {
     "ThermoDiagram": "earthkit.plots.thermodynamic.diagrams",
@@ -36,6 +37,7 @@ _LAZY = {
     "ThermoGrid": "earthkit.plots.thermodynamic.grid",
     "LineFamily": "earthkit.plots.thermodynamic.grid",
     "SidePanel": "earthkit.plots.thermodynamic.side_panel",
+    "Hodograph": "earthkit.plots.thermodynamic.hodograph",
 }
 
 
