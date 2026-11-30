@@ -30,7 +30,7 @@ import numpy as np
 from matplotlib.ticker import FixedFormatter, FixedLocator, MaxNLocator, NullLocator
 
 from earthkit.plots.thermodynamic import profiles
-from earthkit.plots.thermodynamic.ticks import DEFAULT_PRESSURE_TICKS, _format_number
+from earthkit.plots.thermodynamic.ticks import _format_number
 
 #: Default colour of the lines and bands of a side panel.
 PANEL_COLOR = "#0060ff"
@@ -122,7 +122,8 @@ class SidePanel:
         ax.set_autoscaley_on(False)
 
         if self.pressure_labels:
-            values = np.asarray(DEFAULT_PRESSURE_TICKS, dtype=float)
+            # The same pressures as on the left edge of the diagram
+            values = np.asarray(self.diagram._pressure_tick_values(), dtype=float)
             y = self.pressure_to_y(values)
             inside = np.isfinite(y) & (y >= y0 - 1e-9) & (y <= y1 + 1e-9)
             ax.yaxis.set_major_locator(FixedLocator(y[inside]))
@@ -137,7 +138,7 @@ class SidePanel:
         grid = self.diagram.thermo_grid
         if self.isobars and grid is not None and grid.families["isobars"].enabled:
             family = grid.families["isobars"]
-            values = np.asarray(family.values, dtype=float)
+            values = np.asarray(self.diagram._isobar_values(), dtype=float)
             y = self.pressure_to_y(values)
             y = y[np.isfinite(y) & (y > y0) & (y < y1)]
             style = {"zorder": grid.zorder, **family.style}

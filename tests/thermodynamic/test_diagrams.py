@@ -26,7 +26,8 @@ import earthkit.plots as ekp  # noqa: E402
 from earthkit.plots.thermodynamic import Emagram, SkewT, Tephigram, ThermoGrid  # noqa: E402
 from earthkit.plots.thermodynamic.axes import ThermoAxes  # noqa: E402
 from earthkit.plots.thermodynamic.grid import LineFamily  # noqa: E402
-from earthkit.plots.thermodynamic.ticks import pressure_ticks, temperature_ticks  # noqa: E402
+from earthkit.plots.thermodynamic.ticks import mixing_ratio_ticks, pressure_ticks, temperature_ticks  # noqa: E402
+from earthkit.plots.thermodynamic.transforms import T_C2K, thermo_backend  # noqa: E402
 
 DIAGRAMS = [Tephigram, SkewT, Emagram]
 
@@ -114,12 +115,250 @@ def test_ticks_on_edges(cls):
     xpos, xlabels = temperature_ticks(d.geometry, d.extent)
     t, _ = d.geometry.inverse(xpos, np.full_like(xpos, y0))
     np.testing.assert_allclose(t, [float(v) for v in xlabels], atol=1e-6)
-    assert np.all((xpos >= x0) & (xpos <= x1))
+    assert np.all((xpos >= x0 - 1e-9) & (xpos <= x1 + 1e-9))
 
     ypos, ylabels = pressure_ticks(d.geometry, d.extent)
     _, p = d.geometry.inverse(np.full_like(ypos, x0), ypos)
     np.testing.assert_allclose(p, [float(v) for v in ylabels], rtol=1e-4)
     assert "500" in ylabels
+
+
+def _xticklabels(d):
+    return list(d.ax.xaxis.get_major_formatter().seq)
+
+
+def _isotherm_labels(d):
+    return [a for a in d._grid_artists if a.get_gid() == "isotherms-label"]
+
+
+def test_tephigram_mixing_ratio_ticks():
+    d = Tephigram()
+    d.ax
+    values = d.thermo_grid.families["mixing_ratios"].values
+    assert _xticklabels(d) == [f"{v:g}" for v in values]
+    assert d.ax.get_xlabel() == ""
+    # The ticks are where the mixing-ratio lines cross the bottom edge
+    x0, x1, y0, _ = d.extent
+    xpos = d.ax.get_xticks()
+    assert np.all((xpos >= x0) & (xpos <= x1))
+    t, p = d.geometry.inverse(xpos, np.full_like(xpos, y0))
+    td = thermo_backend().dewpoint_from_mixing_ratio(np.asarray(values) / 1000.0, p * 100.0) - T_C2K
+    np.testing.assert_allclose(t, td, atol=0.05)
+
+
+def _mixing_ratio_labels(d):
+    return [a for a in d._grid_artists if a.get_gid() == "mixing_ratios-label"]
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_mixing_ratio_lines_reach_the_top(cls):
+    d = cls(grid={"isobars": False, "isotherms": False, "dry_adiabats": False, "saturated_adiabats": False})
+    d.ax
+    lines = [a for a in d._grid_artists if hasattr(a, "get_xdata")]
+    assert len(lines) == len(d.thermo_grid.families["mixing_ratios"].values)
+    p_top = d.pressure_range[1]
+    assert all(_line_tp(line)[1].min() <= p_top * 1.01 for line in lines)
+
+
+def test_mixing_ratio_labels():
+    # On a tephigram the mixing ratios are labelled along the bottom edge only
+    d = Tephigram()
+    d.ax
+    assert not _mixing_ratio_labels(d)
+    for d in (Tephigram(x_axis="temperature"), SkewT()):
+        d.ax
+        assert _mixing_ratio_labels(d)
+
+
+def _xticklabel_colors(d):
+    import matplotlib.colors as mcolors
+
+    return {mcolors.to_hex(tick.label1.get_color()) for tick in d.ax.xaxis.get_major_ticks()}
+
+
+def test_mixing_ratio_tick_colours():
+    d = Tephigram()
+    d.ax
+    default = d._xtick_labelcolor
+    assert _xticklabel_colors(d) == {d.thermo_grid.families["mixing_ratios"].style["color"]}
+    # The labels follow the colour of the lines
+    d = Tephigram(grid={"mixing_ratios": {"color": "#0000ff"}})
+    d.ax
+    assert _xticklabel_colors(d) == {"#0000ff"}
+    d.grid(mixing_ratios={"color": "#00ff00"})
+    assert _xticklabel_colors(d) == {"#00ff00"}
+    # and go back to the default colour with the temperature
+    d.grid(mixing_ratios=False)
+    import matplotlib.colors as mcolors
+
+    assert _xticklabel_colors(d) == {mcolors.to_hex(default)}
+    s = SkewT()
+    s.ax
+    assert _xticklabel_colors(s) == {mcolors.to_hex(default)}
+
+
+def _family_labels(d, name):
+    return [a for a in d._grid_artists if a.get_gid() == f"{name}-label"]
+
+
+def test_labels_follow_line_colour():
+    import matplotlib.colors as mcolors
+
+    d = SkewT(grid={"mixing_ratios": {"color": "#0000ff"}, "dry_adiabats": {"color": "#00ff00"}})
+    d.ax
+    for name, color in (("mixing_ratios", "#0000ff"), ("dry_adiabats", "#00ff00")):
+        labels = _family_labels(d, name)
+        assert labels
+        assert {mcolors.to_hex(a.get_color()) for a in labels} == {color}
+    # An explicit label colour wins
+    d = SkewT(grid={"mixing_ratios": {"color": "#0000ff", "label_style": {"color": "#ff0000"}}})
+    d.ax
+    assert {mcolors.to_hex(a.get_color()) for a in _family_labels(d, "mixing_ratios")} == {"#ff0000"}
+
+
+def test_label_style_defaults():
+    # Labels switched on for a family unlabelled by default, or of a
+    # LineFamily built by hand, get the default label style
+    d = SkewT(grid={"isobars": {"labels": True}, "dry_adiabats": LineFamily(interval=20.0)})
+    d.ax
+    for name in ("isobars", "dry_adiabats"):
+        labels = _family_labels(d, name)
+        assert labels
+        for a in labels:
+            assert a.get_fontsize() == 7
+            assert a.get_ha() == "center"
+
+
+def _yticklabels(ax):
+    return list(ax.yaxis.get_major_formatter().seq)
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_pressure_ticks_follow_isobars(cls):
+    levels = [1000, 925, 850, 700, 500, 400, 300, 250, 200, 150, 100]
+    d = cls(grid={"isobars": {"values": levels}}, pressure_range=(1050, 100))
+    d.ax
+    # Every tick is an isobar, and the isobars in the diagram are all labelled
+    assert set(_yticklabels(d.ax)) <= {f"{v:g}" for v in levels}
+    assert {"925", "850", "250", "150"} <= set(_yticklabels(d.ax))
+    assert "900" not in _yticklabels(d.ax)
+    # and are updated with the grid
+    d.grid(isobars={"interval": 200})
+    assert "800" in _yticklabels(d.ax) and "925" not in _yticklabels(d.ax)
+
+
+@pytest.mark.parametrize("grid", [True, False, {"isobars": False}])
+def test_default_pressure_ticks(grid):
+    d = SkewT(grid=grid)
+    d.ax
+    labels = _yticklabels(d.ax)
+    assert "900" in labels and "950" not in labels
+
+
+def test_side_panel_pressure_labels_follow_isobars():
+    levels = [1000, 925, 850, 700, 500, 300, 200, 100]
+    d = Tephigram(grid={"isobars": {"values": levels}}, pressure_range=(1050, 100))
+    panel = d.side_panel()
+    assert {"925", "850"} <= set(_yticklabels(panel.ax))
+    assert "900" not in _yticklabels(panel.ax)
+
+
+def test_side_panel_isobars_from_interval():
+    d = SkewT(grid={"isobars": {"values": None, "interval": 100}})
+    panel = d.side_panel()
+    assert len(panel._isobar_artists) > 5
+
+
+def test_mixing_ratio_ticks_outside_skipped():
+    d = Tephigram(temperature_range=(-10, 20))
+    xpos, labels = mixing_ratio_ticks(d.geometry, d.extent, [0.1, 4, 1000])
+    assert labels == ["4"]
+
+
+@pytest.mark.parametrize("cls", [SkewT, Emagram])
+def test_temperature_ticks_default(cls):
+    d = cls()
+    d.ax
+    assert d.ax.get_xlabel() == "Temperature (°C)"
+    assert "0" in _xticklabels(d)
+
+
+@pytest.mark.parametrize("kwargs", [{"x_axis": "temperature"}, {"grid": {"mixing_ratios": False}}, {"grid": False}])
+def test_tephigram_temperature_ticks(kwargs):
+    d = Tephigram(**kwargs)
+    d.ax
+    assert d.ax.get_xlabel() == "Temperature (°C)"
+    assert "0" in _xticklabels(d)
+
+
+def test_tephigram_grid_method_updates_ticks():
+    d = Tephigram()
+    d.ax
+    d.grid(mixing_ratios=False)
+    assert d.ax.get_xlabel() == "Temperature (°C)"
+    d.grid(mixing_ratios={"values": [1, 10]})
+    assert _xticklabels(d) == ["1", "10"]
+
+
+def test_invalid_x_axis():
+    with pytest.raises(ValueError, match="x_axis"):
+        Tephigram(x_axis="theta")
+
+
+def _label_value(label):
+    return float(label.get_text().removeprefix("T = "))
+
+
+def test_tephigram_isotherm_labels():
+    d = Tephigram()
+    d.ax
+    labels = _isotherm_labels(d)
+    texts = [a.get_text() for a in labels]
+    for value in ("-80", "-40", "0", "20"):
+        assert f"T = {value}" in texts
+    # Each isotherm is labelled once
+    assert len(texts) == len(set(texts))
+    x0, x1, y0, y1 = d.extent
+    for a in labels:
+        x, y = a.get_position()
+        # on its isotherm ...
+        t, _ = d.geometry.inverse(x, y)
+        assert float(t) == pytest.approx(_label_value(a), abs=1e-3)
+        # ... and on the top-left to bottom-right diagonal
+        assert (x - x0) / (x1 - x0) + (y - y0) / (y1 - y0) == pytest.approx(1.0, abs=0.05)
+    # Isotherms are not labelled when the bottom edge shows the temperature
+    d = Tephigram(x_axis="temperature")
+    d.ax
+    assert not _isotherm_labels(d)
+
+
+def test_label_position_pressures():
+    d = Tephigram(grid={"isotherms": {"label_position": [700, 500]}})
+    d.ax
+    labels = _isotherm_labels(d)
+    assert labels
+    for a in labels:
+        x, y = a.get_position()
+        _, p = d.geometry.inverse(x, y)
+        assert float(p) == pytest.approx(700, rel=1e-3) or float(p) == pytest.approx(500, rel=1e-3)
+
+
+def test_label_position_and_format():
+    d = SkewT(grid={"dry_adiabats": {"label_position": "diagonal", "label_format": "θ={value:g}"}})
+    d.ax
+    labels = [a for a in d._grid_artists if a.get_gid() == "dry_adiabats-label"]
+    assert labels
+    assert all(a.get_text().startswith("θ=") for a in labels)
+
+
+def test_label_position_invalid():
+    with pytest.raises(ValueError, match="label_position"):
+        Tephigram(grid={"isotherms": {"label_position": "top"}}).ax
+
+
+def test_grid_defaults_unknown_family():
+    with pytest.raises(ValueError, match="Unknown line family"):
+        ThermoGrid(defaults={"isohumes": {}})
 
 
 @pytest.mark.parametrize("cls", DIAGRAMS)
@@ -164,12 +403,56 @@ def test_saturated_adiabats_reach_the_top():
     # The cold saturated adiabats must not be clamped at about 133 K
     d = Tephigram(
         pressure_range=(1050, 20),
-        grid={"isobars": False, "isotherms": False, "dry_adiabats": False, "mixing_ratios": False},
+        grid={
+            "isobars": False,
+            "isotherms": False,
+            "dry_adiabats": False,
+            "mixing_ratios": False,
+            "saturated_adiabats": {"top_pressure": None, "top_temperature": None},
+        },
     )
     d.ax
     lines = [a for a in d._grid_artists if hasattr(a, "get_xdata")]
     t_top = [_line_tp(line)[0][-1] for line in lines]
     assert min(t_top) < -140.0
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_saturated_adiabats_stop_at_200hpa_or_minus_40(cls):
+    d = cls(grid={"isobars": False, "isotherms": False, "dry_adiabats": False, "mixing_ratios": False})
+    d.ax
+    lines = [a for a in d._grid_artists if hasattr(a, "get_xdata")]
+    assert lines
+    ends = set()
+    for line in lines:
+        t, p = _line_tp(line)
+        assert p.min() >= 200.0 - 1e-6
+        assert t.min() >= -40.0 - 1e-6
+        if t.min() > d.temperature_range[1]:
+            # Too warm to be seen (and not computable at low pressure)
+            continue
+        # Each line ends on one of the two limits
+        if t[-1] == pytest.approx(-40.0):
+            ends.add("temperature")
+        elif p[-1] == pytest.approx(200.0):
+            ends.add("pressure")
+        else:
+            ends.add("other")
+    assert ends == {"temperature", "pressure"}
+
+
+def test_truncate_at_temperature():
+    from earthkit.plots.thermodynamic.grid import _truncate_at_temperature
+
+    t = np.array([10.0, 0.0, -20.0, -60.0])
+    p = np.array([1000.0, 800.0, 600.0, 400.0])
+    tt, pp = _truncate_at_temperature(t, p, -40.0)
+    np.testing.assert_allclose(tt, [10.0, 0.0, -20.0, -40.0])
+    assert 400.0 < pp[-1] < 600.0
+    tt, _ = _truncate_at_temperature(t, p, 20.0)
+    assert len(tt) == 0
+    tt, _ = _truncate_at_temperature(t, p, -100.0)
+    assert len(tt) == 4
 
 
 def test_temperature_from_xarray_kelvin_pa():
@@ -232,6 +515,22 @@ def test_figure_add(method, cls):
     assert isinstance(d, cls)
     assert d in fig.subplots
     assert d.pressure_range == (1000.0, 200.0)
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_show_without_data(cls, tmp_path):
+    # The background lines are drawn even if nothing is plotted
+    d = cls()
+    d.save(tmp_path / "diagram.png")
+    assert d._ax is not None
+    assert len(d._grid_artists) > 50
+
+
+def test_figure_without_data(tmp_path):
+    fig = ekp.Figure(rows=1, columns=2)
+    tephi, skewt = fig.add_tephigram(), fig.add_skewt()
+    fig.save(tmp_path / "figure.png")
+    assert tephi._grid_artists and skewt._grid_artists
 
 
 def test_top_level_exports():

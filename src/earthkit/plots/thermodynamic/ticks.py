@@ -18,10 +18,16 @@ Axis ticks of thermodynamic diagrams.
 Temperature ticks are placed where the isotherms cross the bottom edge of the
 diagram and pressure ticks where the isobars cross its left edge. On a skew-T
 or tephigram these positions are not evenly spaced in diagram coordinates.
+
+On a tephigram the bottom edge is instead conventionally labelled with the
+saturation mixing ratio (g/kg) of the mixing-ratio lines crossing it, and the
+isotherms are labelled inside the diagram.
 """
 
 import numpy as np
 from matplotlib.ticker import FixedFormatter, FixedLocator
+
+from earthkit.plots.thermodynamic.transforms import T_C2K, thermo_backend
 
 #: Pressure levels (hPa) labelled by default.
 DEFAULT_PRESSURE_TICKS = (1000, 900, 800, 700, 600, 500, 400, 300, 200, 100, 70, 50, 30, 20, 10, 5, 2, 1)
@@ -59,6 +65,48 @@ def temperature_ticks(geometry, extent, interval=10.0, values=None):
     return positions[inside], [_format_number(v) for v in values[inside]]
 
 
+def mixing_ratio_ticks(geometry, extent, values):
+    """
+    Positions (diagram x) and labels of the saturation mixing ratio ticks on the bottom edge.
+
+    Parameters
+    ----------
+    geometry : DiagramGeometry
+        The geometry of the diagram.
+    extent : tuple of float
+        The diagram box ``(x0, x1, y0, y1)``.
+    values : list of float
+        Saturation mixing ratios (g/kg) of the ticks, normally those of the
+        mixing-ratio lines.
+    """
+    thermo = thermo_backend()
+    x0, x1, y0, _ = extent
+    # The pressures along the bottom edge bracket the crossing points
+    _, p_edge = geometry.inverse(np.linspace(x0, x1, 50), np.full(50, y0))
+    p_edge = p_edge[np.isfinite(p_edge) & (p_edge > 0)]
+    if not len(p_edge):
+        return np.array([]), []
+    p = np.geomspace(1.05 * p_edge.max(), 0.95 * p_edge.min(), 400)
+
+    positions, labels = [], []
+    for w in np.asarray(values, dtype=float):
+        t = thermo.dewpoint_from_mixing_ratio(w / 1000.0, p * 100.0) - T_C2K
+        x, y = geometry.forward(t, p)
+        ok = np.isfinite(x) & np.isfinite(y)
+        x, y = x[ok], y[ok]
+        # Where the line crosses the bottom edge
+        crossing = np.flatnonzero(np.diff(np.sign(y - y0)) != 0)
+        if not len(crossing):
+            continue
+        k = crossing[0]
+        frac = (y0 - y[k]) / (y[k + 1] - y[k])
+        xc = float(x[k] + frac * (x[k + 1] - x[k]))
+        if x0 - 1e-9 <= xc <= x1 + 1e-9:
+            positions.append(xc)
+            labels.append(_format_number(w))
+    return np.asarray(positions), labels
+
+
 def pressure_ticks(geometry, extent, values=DEFAULT_PRESSURE_TICKS):
     """
     Positions (diagram y) and labels of the pressure ticks on the left edge.
@@ -79,10 +127,25 @@ def pressure_ticks(geometry, extent, values=DEFAULT_PRESSURE_TICKS):
     return positions[inside], [_format_number(v) for v in values[inside]]
 
 
-def apply_ticks(ax, extent, temperature_interval=10.0, temperature_values=None, pressure_values=None):
-    """Set the temperature and pressure ticks of a :class:`ThermoAxes`."""
+def apply_ticks(
+    ax,
+    extent,
+    temperature_interval=10.0,
+    temperature_values=None,
+    pressure_values=None,
+    mixing_ratio_values=None,
+):
+    """
+    Set the bottom and left ticks of a :class:`ThermoAxes`.
+
+    The bottom edge is labelled with temperature, or with saturation mixing
+    ratio when ``mixing_ratio_values`` is given.
+    """
     geometry = ax.geometry
-    xpos, xlabels = temperature_ticks(geometry, extent, interval=temperature_interval, values=temperature_values)
+    if mixing_ratio_values is not None:
+        xpos, xlabels = mixing_ratio_ticks(geometry, extent, mixing_ratio_values)
+    else:
+        xpos, xlabels = temperature_ticks(geometry, extent, interval=temperature_interval, values=temperature_values)
     ax.xaxis.set_major_locator(FixedLocator(xpos))
     ax.xaxis.set_major_formatter(FixedFormatter(xlabels))
 

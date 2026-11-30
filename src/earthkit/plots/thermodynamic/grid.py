@@ -42,6 +42,10 @@ from earthkit.plots.thermodynamic.transforms import P_REF, T_C2K, thermo_backend
 N_SAMPLES = 160
 
 
+#: Default text properties of the labels of the background lines.
+_LABEL_DEFAULTS = {"fontsize": 7, "ha": "center", "va": "center"}
+
+
 @dc.dataclass
 class LineFamily:
     """
@@ -60,12 +64,28 @@ class LineFamily:
     labels : bool
         Whether the lines are labelled.
     label_style : dict
-        Keyword arguments for :meth:`matplotlib.axes.Axes.text`.
+        Keyword arguments for :meth:`matplotlib.axes.Axes.text`. By default
+        the labels are small, centred on their lines and in the colour of the
+        lines.
     label_frequency : int
         Label every n-th line.
     top_pressure : float, optional
         Pressure (hPa) where the lines end (e.g. mixing-ratio lines are
         usually drawn only in the lower troposphere).
+    top_temperature : float, optional
+        Temperature (°C) where the lines end, if they reach it before
+        ``top_pressure`` (e.g. saturated adiabats are usually not drawn below
+        -40 °C, where liquid water freezes spontaneously).
+    label_position : {"edge", "diagonal"} or list of float
+        Where the lines are labelled: ``"edge"`` (default) once, just inside
+        the point where the line leaves the diagram; ``"diagonal"`` once,
+        where the line crosses the diagonal of the diagram from its top-left
+        to its bottom-right corner (or as close to it as the line comes); or
+        a list of pressures (hPa) of the isobars along which the lines are
+        labelled.
+    label_format : str
+        Format of the labels, with the value of the line as ``value``, e.g.
+        ``"T = {value:g}"``.
     """
 
     enabled: bool = True
@@ -73,9 +93,12 @@ class LineFamily:
     interval: float | None = None
     style: dict = dc.field(default_factory=dict)
     labels: bool = True
-    label_style: dict = dc.field(default_factory=dict)
+    label_style: dict = dc.field(default_factory=lambda: dict(_LABEL_DEFAULTS))
     label_frequency: int = 1
     top_pressure: float | None = None
+    top_temperature: float | None = None
+    label_position: Any = "edge"
+    label_format: str = "{value:g}"
 
     def update(self, settings):
         """Return a copy updated from a ``bool``, a dict of settings or a :class:`LineFamily`."""
@@ -94,9 +117,6 @@ class LineFamily:
                 # anything else is a matplotlib line property, e.g. color="red"
                 new.style[key] = value
         return new
-
-
-_LABEL_DEFAULTS = {"fontsize": 7, "ha": "center", "va": "center"}
 
 
 def default_families():
@@ -118,18 +138,19 @@ def default_families():
         "dry_adiabats": LineFamily(
             interval=10.0,
             style={"color": red, "linewidth": 0.6, "alpha": 0.8},
-            label_style={**_LABEL_DEFAULTS, "color": red},
         ),
         "saturated_adiabats": LineFamily(
             interval=5.0,
             style={"color": green, "linewidth": 0.6, "linestyle": (0, (4, 3)), "alpha": 0.9},
-            label_style={**_LABEL_DEFAULTS, "color": green},
+            # Above about 200 hPa there is too little water vapour for the
+            # saturated adiabats to differ visibly from the dry adiabats, and
+            # below -40 °C liquid water freezes spontaneously
+            top_pressure=200.0,
+            top_temperature=-40.0,
         ),
         "mixing_ratios": LineFamily(
-            values=[0.4, 1, 2, 4, 7, 10, 16, 24, 32],
+            values=[0.2, 0.4, 0.7, 1, 1.5, 2, 3, 4, 5, 7, 10, 15, 20, 30],
             style={"color": purple, "linewidth": 0.6, "linestyle": (0, (2, 2))},
-            label_style={**_LABEL_DEFAULTS, "color": purple},
-            top_pressure=400.0,
         ),
     }
 
@@ -148,6 +169,10 @@ class ThermoGrid:
         Settings of the line families.
     layer : {"background", "foreground"}
         Whether the lines are drawn below or above the data.
+    defaults : dict, optional
+        Settings applied to the default families before those above, as
+        ``{family: settings}``. Used by the diagrams for their own defaults,
+        e.g. the isotherm labels of a :class:`Tephigram`.
 
     Examples
     --------
@@ -164,10 +189,15 @@ class ThermoGrid:
         saturated_adiabats=True,
         mixing_ratios=True,
         layer="background",
+        defaults=None,
     ):
         if layer not in ("background", "foreground"):
             raise ValueError(f"layer must be 'background' or 'foreground', got {layer!r}")
-        defaults = default_families()
+        families = default_families()
+        for name, family_defaults in (defaults or {}).items():
+            if name not in families:
+                raise ValueError(f"Unknown line family {name!r}; expected one of {list(self.FAMILIES)}")
+            families[name] = families[name].update(family_defaults)
         settings = {
             "isobars": isobars,
             "isotherms": isotherms,
@@ -175,7 +205,7 @@ class ThermoGrid:
             "saturated_adiabats": saturated_adiabats,
             "mixing_ratios": mixing_ratios,
         }
-        self.families = {name: defaults[name].update(settings[name]) for name in self.FAMILIES}
+        self.families = {name: families[name].update(settings[name]) for name in self.FAMILIES}
         self.layer = layer
 
     @property
@@ -198,7 +228,9 @@ class ThermoGrid:
             if not family.enabled:
                 continue
             lines = LINE_GENERATORS[name](family, ranges)
-            artists += _draw_family(ax, extent, family, lines, self.zorder)
+            if family.top_temperature is not None:
+                lines = [(v, *_truncate_at_temperature(t, p, family.top_temperature)) for v, t, p in lines]
+            artists += _draw_family(ax, extent, family, lines, self.zorder, name=name)
         return artists
 
 
@@ -296,14 +328,35 @@ def _saturated_adiabats(family, ranges):
     return [(v, t[i], p) for i, v in enumerate(values)]
 
 
+#: Range (hPa) of the isobars generated from an ``interval``.
+ISOBAR_RANGE = (1.0, 1100.0)
+
+#: Range (g/kg) of the mixing-ratio lines generated from an ``interval``.
+MIXING_RATIO_RANGE = (0.1, 40.0)
+
+
 def _mixing_ratios(family, ranges):
     thermo = thermo_backend()
     p = _pressure_samples(ranges, family.top_pressure)
     lines = []
-    for v in _family_values(family, 0.1, 40.0):
+    for v in _family_values(family, *MIXING_RATIO_RANGE):
         t = thermo.dewpoint_from_mixing_ratio(v / 1000.0, p * 100.0) - T_C2K
         lines.append((v, t, p))
     return lines
+
+
+def _truncate_at_temperature(t, p, t_min):
+    """End a line (ordered from the bottom up) where its temperature first falls below ``t_min``."""
+    below = np.flatnonzero(t < t_min)
+    if not len(below):
+        return t, p
+    k = below[0]
+    if k == 0:
+        return t[:0], p[:0]
+    # The end point, interpolated in log(p) between the samples either side
+    frac = (t[k - 1] - t_min) / (t[k - 1] - t[k])
+    p_end = np.exp(np.log(p[k - 1]) + frac * (np.log(p[k]) - np.log(p[k - 1])))
+    return np.append(t[:k], t_min), np.append(p[:k], p_end)
 
 
 #: Ranges covering every diagram, used for single lines that must not depend
@@ -357,18 +410,37 @@ LINE_GENERATORS = {
 # ---------------------------------------------------------------------------
 
 
-def _draw_family(ax, extent, family, lines, zorder):
+def _draw_family(ax, extent, family, lines, zorder, name=None):
     artists = []
     style = {"zorder": zorder, **family.style}
+    label_style = dict(family.label_style)
+    if "color" not in label_style and "color" in family.style:
+        # The labels are in the colour of their lines
+        label_style["color"] = family.style["color"]
+    if name is not None:
+        label_style.setdefault("gid", f"{name}-label")
+    position = family.label_position
+    if isinstance(position, str):
+        if position not in LABELLERS:
+            raise ValueError(
+                f"label_position must be one of {list(LABELLERS)} or a list of pressures, got {position!r}"
+            )
+        labeller = LABELLERS[position]
+    else:
+        pressures = [float(p) for p in np.atleast_1d(position)]
+
+        def labeller(*args):
+            return _label_line_at_pressures(*args, pressures=pressures)
+
     for i, (value, t, p) in enumerate(lines):
         ok = np.isfinite(t) & np.isfinite(p)
         if ok.sum() < 2:
             continue
         artists += ax.plot(t[ok], p[ok], **style)
         if family.labels and i % max(1, family.label_frequency) == 0:
-            label = _label_line(ax, extent, value, t[ok], p[ok], family.label_style, zorder)
-            if label is not None:
-                artists.append(label)
+            text = family.label_format.format(value=value)
+            labels = labeller(ax, extent, text, t[ok], p[ok], label_style, zorder)
+            artists += [label for label in np.atleast_1d(labels) if label is not None]
     return artists
 
 
@@ -377,7 +449,51 @@ def _inside(x, y, extent, margin=0.0):
     return (x >= x0 + margin) & (x <= x1 - margin) & (y >= y0 + margin) & (y <= y1 - margin)
 
 
-def _label_line(ax, extent, value, t, p, label_style, zorder):
+def _upright(angle):
+    """Fold an angle (degrees) into (-90, 90] so that text is never upside down."""
+    if angle > 90:
+        angle -= 180
+    elif angle <= -90:
+        angle += 180
+    return angle
+
+
+def _label_text(ax, x, y, text, angle, label_style, zorder):
+    style = {
+        "rotation": _upright(angle),
+        "rotation_mode": "anchor",
+        "transform_rotates_text": True,
+        "clip_on": True,
+        "zorder": zorder + 0.1,
+        **label_style,
+    }
+    return ax.text(x, y, text, transform=ax.transData, **style)
+
+
+def _label_line_at_pressures(ax, extent, text, t, p, label_style, zorder, pressures=()):
+    """Label a line where it crosses the given isobars, if inside the diagram."""
+    x0, x1, y0, y1 = extent
+    margin = 0.02 * max(abs(x1 - x0), abs(y1 - y0))
+    # The lines are sampled from high to low pressure
+    order = np.argsort(p)
+    logp, t_sorted = np.log(p[order]), t[order]
+    labels = []
+    for pl in np.atleast_1d(pressures):
+        lp = np.log(float(pl))
+        if not logp[0] <= lp <= logp[-1]:
+            continue
+        # A short segment of the line around the isobar gives its direction
+        lps = np.clip(lp + np.array([-0.01, 0.0, 0.01]), logp[0], logp[-1])
+        ts = np.interp(lps, logp, t_sorted)
+        xs, ys = ax.geometry.forward(ts, np.exp(lps))
+        if not _inside(xs[1], ys[1], extent, margin):
+            continue
+        angle = np.degrees(np.arctan2(ys[2] - ys[0], xs[2] - xs[0]))
+        labels.append(_label_text(ax, float(xs[1]), float(ys[1]), text, angle, label_style, zorder))
+    return labels
+
+
+def _label_line(ax, extent, text, t, p, label_style, zorder):
     """Label a line just inside the point where it leaves the diagram, or at its end."""
     x, y = ax.geometry.forward(t, p)
     inside = _inside(x, y, extent)
@@ -401,17 +517,36 @@ def _label_line(ax, extent, value, t, p, label_style, zorder):
 
     k = int(np.clip(np.searchsorted(dist, target), 1, len(xs) - 1))
     angle = np.degrees(np.arctan2(ys[k] - ys[k - 1], xs[k] - xs[k - 1]))
-    if angle > 90:
-        angle -= 180
-    elif angle <= -90:
-        angle += 180
+    return _label_text(ax, xl, yl, text, angle, label_style, zorder)
 
-    style = {
-        "rotation": angle,
-        "rotation_mode": "anchor",
-        "transform_rotates_text": True,
-        "clip_on": True,
-        "zorder": zorder + 0.1,
-        **label_style,
-    }
-    return ax.text(xl, yl, f"{value:g}", transform=ax.transData, **style)
+
+def _label_line_on_diagonal(ax, extent, text, t, p, label_style, zorder):
+    """Label a line where it crosses the top-left to bottom-right diagonal of the diagram."""
+    x0, x1, y0, y1 = extent
+    x, y = ax.geometry.forward(t, p)
+    # Keep the label clear of the edges of the diagram
+    margin = 0.04 * max(abs(x1 - x0), abs(y1 - y0))
+    inside = np.flatnonzero(_inside(x, y, extent, margin))
+    if len(inside) < 2:
+        return None
+    x, y = x[inside], y[inside]
+    # Signed distance (in units of the box) from the diagonal u + v = 1
+    f = (x - x0) / (x1 - x0) + (y - y0) / (y1 - y0) - 1.0
+    crossing = np.flatnonzero((np.sign(f[:-1]) != np.sign(f[1:])) & (np.diff(inside) == 1))
+    if len(crossing):
+        k = int(crossing[0])
+        frac = f[k] / (f[k] - f[k + 1])
+    else:
+        # The line does not reach the diagonal inside the diagram: label it
+        # at its closest point
+        closest = int(np.argmin(np.abs(f)))
+        k = min(closest, len(x) - 2)
+        frac = float(closest - k)
+    xl = float(x[k] + frac * (x[k + 1] - x[k]))
+    yl = float(y[k] + frac * (y[k + 1] - y[k]))
+    angle = np.degrees(np.arctan2(y[k + 1] - y[k], x[k + 1] - x[k]))
+    return _label_text(ax, xl, yl, text, angle, label_style, zorder)
+
+
+#: Label placements of :attr:`LineFamily.label_position`.
+LABELLERS = {"edge": _label_line, "diagonal": _label_line_on_diagonal}

@@ -20,7 +20,7 @@ from earthkit.plots.components.subplots import Subplot
 from earthkit.plots.thermodynamic import grid, parcel, profiles
 from earthkit.plots.thermodynamic.axes import ThermoAxes
 from earthkit.plots.thermodynamic.grid import ThermoGrid
-from earthkit.plots.thermodynamic.ticks import apply_ticks
+from earthkit.plots.thermodynamic.ticks import DEFAULT_PRESSURE_TICKS, apply_ticks
 from earthkit.plots.thermodynamic.transforms import T_C2K, EmagramGeometry, SkewTGeometry, TephigramGeometry
 
 #: Default colour of the temperature and dewpoint profiles.
@@ -60,6 +60,14 @@ class ThermoDiagram(Subplot):
     grid : bool, dict or ThermoGrid, optional
         The background lines. ``True`` (default) draws the default lines,
         ``False`` draws none, and a dict is passed to :class:`ThermoGrid`.
+    x_axis : {"temperature", "mixing_ratio"}, optional
+        What the bottom edge is labelled with: the temperature (°C) of the
+        isotherms or the saturation mixing ratio (g/kg) of the mixing-ratio
+        lines crossing it, without an axis label. The default depends on the
+        diagram: ``"mixing_ratio"`` for a :class:`Tephigram`, whose isotherms
+        are then labelled inside the diagram, and ``"temperature"`` otherwise.
+        Mixing-ratio labels need the mixing-ratio lines: without them the
+        temperature is labelled.
     **kwargs
         Passed to :class:`~earthkit.plots.components.subplots.Subplot`.
     """
@@ -68,8 +76,13 @@ class ThermoDiagram(Subplot):
     default_temperature_range = (-40.0, 50.0)
     #: Default ``(bottom, top)`` pressure (hPa).
     default_pressure_range = (1050.0, 100.0)
+    #: Default labelling of the bottom edge, see ``x_axis``.
+    default_x_axis = "temperature"
+    #: Defaults of the background line families specific to the diagram,
+    #: as ``{family: settings}`` (see :class:`ThermoGrid`).
+    grid_defaults = {}
 
-    def __init__(self, *args, temperature_range=None, pressure_range=None, grid=True, **kwargs):
+    def __init__(self, *args, temperature_range=None, pressure_range=None, grid=True, x_axis=None, **kwargs):
         # Profiles in different units (e.g. T in K, Td in °C) are converted to
         # the diagram's coordinates rather than routed onto twin axes.
         kwargs.setdefault("auto_twin_axes", False)
@@ -90,6 +103,9 @@ class ThermoDiagram(Subplot):
             raise ValueError(f"pressure_range must be (bottom, top) with bottom > top, got {self.pressure_range}")
         if self.temperature_range[0] >= self.temperature_range[1]:
             raise ValueError(f"temperature_range must be (minimum, maximum), got {self.temperature_range}")
+        self.x_axis = x_axis if x_axis is not None else self.default_x_axis
+        if self.x_axis not in ("temperature", "mixing_ratio"):
+            raise ValueError(f"x_axis must be 'temperature' or 'mixing_ratio', got {self.x_axis!r}")
         # The geometry is fixed for the lifetime of the axes (artists hold its
         # transform), so it is set up from the initial ranges.
         self.geometry = ax.geometry if ax is not None else self._make_geometry()
@@ -102,15 +118,55 @@ class ThermoDiagram(Subplot):
     def _make_geometry(self):
         raise NotImplementedError
 
-    @staticmethod
-    def _parse_grid(grid):
+    def _parse_grid(self, grid):
         if grid is True:
-            return ThermoGrid()
+            return ThermoGrid(defaults=self._grid_defaults())
         if grid is False or grid is None:
             return None
         if isinstance(grid, ThermoGrid):
             return grid
-        return ThermoGrid(**grid)
+        return ThermoGrid(**{"defaults": self._grid_defaults(), **grid})
+
+    def _grid_defaults(self):
+        defaults = dict(self.grid_defaults)
+        if self.x_axis == "temperature":
+            # The isotherms are labelled along the bottom edge instead, and
+            # the mixing-ratio lines need their own labels
+            defaults.pop("isotherms", None)
+            defaults.pop("mixing_ratios", None)
+        return defaults
+
+    def _isobar_values(self):
+        """The pressures (hPa) of the isobars drawn, or None when there are none."""
+        if self.thermo_grid is None or not self.thermo_grid.families["isobars"].enabled:
+            return None
+        return [v for v in grid._family_values(self.thermo_grid.families["isobars"], *grid.ISOBAR_RANGE) if v > 0]
+
+    def _pressure_tick_values(self):
+        """
+        The pressures (hPa) labelled on the left edge.
+
+        They are those of the isobars, unless the isobars are the default ones,
+        which are too close together to label them all.
+        """
+        family = self.thermo_grid.families["isobars"] if self.thermo_grid is not None else None
+        default = grid.default_families()["isobars"]
+        if (
+            family is None
+            or not family.enabled
+            or (family.values, family.interval) == (default.values, default.interval)
+        ):
+            return DEFAULT_PRESSURE_TICKS
+        return self._isobar_values()
+
+    def _mixing_ratio_ticks(self):
+        """The mixing ratios (g/kg) labelled on the bottom edge, or None for temperature."""
+        if self.x_axis != "mixing_ratio" or self.thermo_grid is None:
+            return None
+        family = self.thermo_grid.families["mixing_ratios"]
+        if not family.enabled:
+            return None
+        return grid._family_values(family, *grid.MIXING_RATIO_RANGE)
 
     @property
     def ax(self):
@@ -123,6 +179,11 @@ class ThermoDiagram(Subplot):
             self._setup_axes()
         return self._ax
 
+    def _pre_render(self):
+        # Draw the diagram (its background lines and axes) even if no data
+        # has been plotted on it
+        self.ax
+
     @property
     def extent(self):
         """The diagram box ``(x0, x1, y0, y1)`` in diagram coordinates."""
@@ -133,10 +194,25 @@ class ThermoDiagram(Subplot):
         x0, x1, y0, y1 = self.extent
         ax.set_xlim(x0, x1)
         ax.set_ylim(y0, y1)
-        apply_ticks(ax, self.extent)
-        ax.set_xlabel("Temperature (°C)")
+        self._apply_ticks()
         ax.set_ylabel("Pressure (hPa)")
         self._draw_grid()
+
+    def _apply_ticks(self):
+        ax = self._ax
+        if not hasattr(self, "_xtick_labelcolor"):
+            # The colour of the tick labels from the style, restored when the
+            # bottom edge goes back to temperature
+            self._xtick_labelcolor = ax.xaxis.get_major_ticks()[0].label1.get_color()
+        mixing_ratios = self._mixing_ratio_ticks()
+        apply_ticks(ax, self.extent, mixing_ratio_values=mixing_ratios, pressure_values=self._pressure_tick_values())
+        # Saturation mixing ratios are conventionally labelled without an axis
+        # label, in the colour of their lines
+        ax.set_xlabel("Temperature (°C)" if mixing_ratios is None else "")
+        color = self._xtick_labelcolor
+        if mixing_ratios is not None:
+            color = self.thermo_grid.families["mixing_ratios"].style.get("color", color)
+        ax.tick_params(axis="x", labelcolor=color)
 
     def _draw_grid(self):
         for artist in self._grid_artists:
@@ -180,6 +256,8 @@ class ThermoDiagram(Subplot):
         """
         self.thermo_grid = self._parse_grid(kwargs if (grid is True and kwargs) else grid)
         if self._ax is not None:
+            # The bottom ticks follow the mixing-ratio lines
+            self._apply_ticks()
             self._draw_grid()
         return self
 
@@ -701,7 +779,7 @@ class Tephigram(ThermoDiagram):
     Parameters
     ----------
     temperature_range : tuple of float, optional
-        ``(minimum, maximum)`` temperature (°C) along the bottom isobar. Default ``(-60, 60)``.
+        ``(minimum, maximum)`` temperature (°C) along the bottom isobar. Default ``(-40, 50)``.
     pressure_range : tuple of float, optional
         ``(bottom, top)`` pressure (hPa). Default ``(1050, 50)``.
     a : float, optional
@@ -716,8 +794,22 @@ class Tephigram(ThermoDiagram):
         Passed to :class:`ThermoDiagram`.
     """
 
-    default_temperature_range = (-60.0, 60.0)
+    default_temperature_range = (-40.0, 50.0)
     default_pressure_range = (1050.0, 50.0)
+    default_x_axis = "mixing_ratio"
+    grid_defaults = {
+        "isotherms": {
+            "labels": True,
+            "label_position": "diagonal",
+            "label_format": "T = {value:g}",
+            "label_style": {
+                # Mask the lines behind the labels, which run along a dry adiabat
+                "bbox": {"facecolor": "white", "edgecolor": "none", "pad": 0.5},
+            },
+        },
+        # The mixing ratios are labelled along the bottom edge
+        "mixing_ratios": {"labels": False},
+    }
 
     def __init__(self, *args, a=None, theta_ref=None, **kwargs):
         self._geometry_kwargs = {k: v for k, v in {"a": a, "theta_ref": theta_ref}.items() if v is not None}
