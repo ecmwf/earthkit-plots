@@ -1,11 +1,15 @@
+# A pure-Python upstream, built as Release.
 [[deps]]
+build-type-input = "python-build-type"
 compiler-inputs = []
 package = "earthkit-data"
 python-version-input = "python-version"
 ref = "develop"
 repo = "ecmwf/earthkit-data"
 
+# A pure-Python upstream, built as Release.
 [[deps]]
+build-type-input = "python-build-type"
 compiler-inputs = []
 package = "earthkit-geo"
 python-version-input = "python-version"
@@ -24,6 +28,7 @@ cxx-compiler = "g++-13"
 extras = "healpix,test"
 job-script = "./.ci/test.sh.j2"
 platform = "ubuntu-24.04"
+python-build-type = "Release"
 runs-on = "ubuntu-latest"
 
 [[matrix.test.include]]
