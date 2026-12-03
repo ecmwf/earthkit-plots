@@ -46,10 +46,10 @@ def is_pandas(data):
 
 
 def _pandas_units(data, name):
-    """Units of the column ``name`` from pandas ``attrs`` (a string, or a mapping from column names)."""
+    """Units of the Series ``name`` from its ``attrs`` (a string, or a mapping from column names)."""
     from earthkit.plots.sources.extractors.pandas import _units_from_attrs
 
-    return _units_from_attrs(data.attrs, name)
+    return _units_from_attrs(data.attrs, name, single=True)
 
 
 #: Name of the pressure column added to a profile when the pressure is given as an array.

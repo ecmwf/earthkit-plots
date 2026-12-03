@@ -79,9 +79,112 @@ def test_unknown_column(station):
 
 
 def test_several_columns_need_a_name(station):
-    source = get_source(station, context=PlotContext.CARTESIAN_1D)
+    # The extractor itself cannot choose a column ...
+    extractor = PandasExtractor(station)
     with pytest.raises(ValueError, match="name the column to plot with y="):
-        source.y
+        extractor.extract_coordinates(None, None, None, None, None, PlotContext.CARTESIAN_1D)
+
+
+def test_ambiguous_frame_keeps_legacy_path(station):
+    # ... so calls which do not name a column are not routed to it
+    source = get_source(station, context=PlotContext.CARTESIAN_1D)
+    assert not isinstance(source._extractor, PandasExtractor)
+    source = get_source(station, y="airTemperature", context=PlotContext.CARTESIAN_1D)
+    assert isinstance(source._extractor, PandasExtractor)
+
+
+def _line_data(*args, **kwargs):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from earthkit.plots import Subplot
+
+    subplot = Subplot()
+    subplot.line(*args, **kwargs)
+    lines = [(line.get_xdata(), line.get_ydata()) for line in subplot.ax.get_lines()]
+    plt.close("all")
+    return lines
+
+
+def test_two_column_frame_plots_one_line_per_column():
+    # As before the introduction of PandasExtractor: one line per column,
+    # against the position of the values
+    index = pd.date_range("2024-01-01", periods=3, freq="D")
+    df = pd.DataFrame({"a": [1.0, 2.0, 3.0], "b": [4.0, 5.0, 6.0]}, index=index)
+    lines = _line_data(df)
+    assert len(lines) == 2
+    for (x, y), column in zip(lines, ["a", "b"]):
+        np.testing.assert_array_equal(x, [0, 1, 2])
+        np.testing.assert_array_equal(y, df[column])
+
+
+def test_single_column_frame_plots_against_index():
+    index = pd.date_range("2024-01-01", periods=3, freq="D")
+    df = pd.DataFrame({"a": [1.0, 2.0, 3.0]}, index=index)
+    source = get_source(df, context=PlotContext.CARTESIAN_1D)
+    assert isinstance(source._extractor, PandasExtractor)
+    lines = _line_data(df)
+    assert len(lines) == 1
+    np.testing.assert_array_equal(lines[0][1], [1.0, 2.0, 3.0])
+    assert list(pd.to_datetime(lines[0][0])) == list(index)
+
+
+def test_series_plots_against_index():
+    index = pd.date_range("2024-01-01", periods=3, freq="D")
+    lines = _line_data(pd.Series([1.0, 2.0, 3.0], index=index, name="a"))
+    assert len(lines) == 1
+    np.testing.assert_array_equal(lines[0][1], [1.0, 2.0, 3.0])
+    assert list(pd.to_datetime(lines[0][0])) == list(index)
+
+
+def test_string_units_not_applied_to_other_columns():
+    df = pd.DataFrame({"pressure": [1000.0, 850.0], "t": [290.0, 280.0]})
+    df.attrs["units"] = "K"
+    extractor = PandasExtractor(df)
+    assert extractor._column_units("t") is None
+    assert extractor._column_units("pressure") is None
+    coords = extractor.extract_coordinates("pressure", "t", None, None, None, PlotContext.CARTESIAN_1D)
+    assert coords.x.source_units is None
+    assert coords.y.source_units is None
+    assert extractor.get_metadata("units") is None
+
+
+def test_string_units_not_applied_to_index():
+    df = pd.DataFrame({"t": [290.0, 280.0], "q": [1.0, 2.0]}, index=pd.Index([1000.0, 850.0], name="pressure"))
+    df.attrs["units"] = "K"
+    extractor = PandasExtractor(df)
+    coords = extractor.extract_coordinates(None, "t", None, None, None, PlotContext.CARTESIAN_1D)
+    assert coords.x.name == "pressure"
+    assert coords.x.source_units is None
+
+
+def test_mapping_units_apply_per_column():
+    df = pd.DataFrame({"pressure": [1000.0, 850.0], "t": [290.0, 280.0]})
+    df.attrs["units"] = {"t": "K", "pressure": "hPa"}
+    extractor = PandasExtractor(df)
+    coords = extractor.extract_coordinates("pressure", "t", None, None, None, PlotContext.CARTESIAN_1D)
+    assert coords.x.source_units == "hPa"
+    assert coords.y.source_units == "K"
+
+
+def test_string_units_apply_to_single_column_frame():
+    df = pd.DataFrame({"t": [290.0, 280.0]})
+    df.attrs["units"] = "K"
+    extractor = PandasExtractor(df)
+    coords = extractor.extract_coordinates(None, None, None, None, None, PlotContext.CARTESIAN_1D)
+    assert coords.y.source_units == "K"
+    assert extractor.get_metadata("units") == "K"
+
+
+def test_string_units_apply_to_series():
+    s = pd.Series([290.0, 280.0], name="t")
+    s.attrs["units"] = "K"
+    extractor = PandasExtractor(s)
+    coords = extractor.extract_coordinates(None, None, None, None, None, PlotContext.CARTESIAN_1D)
+    assert coords.y.source_units == "K"
+    assert extractor.get_metadata("units") == "K"
 
 
 def test_constant_columns_are_metadata(station):
@@ -160,6 +263,38 @@ def test_series_against_datetime_index():
     source = get_source(s, context=PlotContext.CARTESIAN_1D)
     np.testing.assert_array_equal(source.x.values, index.to_numpy())
     assert source.x.name == "time"
+
+
+def test_tz_aware_index_series():
+    index = pd.date_range("2024-01-01", periods=3, freq="D", tz="UTC")
+    s = pd.Series([1.0, 2.0, 3.0], index=index, name="t2m")
+    source = get_source(s, context=PlotContext.CARTESIAN_1D)
+    assert list(source.x.values) == list(index)
+
+
+def test_tz_aware_single_valid_time():
+    index = pd.DatetimeIndex(["2024-01-01 06:00"] * 3, tz="UTC")
+    extractor = PandasExtractor(pd.Series([1.0, 2.0, 3.0], index=index))
+    result = extractor.get_datetime()
+    assert result["valid_time"] == datetime.datetime(2024, 1, 1, 6, tzinfo=datetime.timezone.utc)
+
+
+@pytest.mark.parametrize("kind", ["series", "frame"])
+def test_tz_aware_index_plots(kind):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from earthkit.plots import Subplot
+
+    index = pd.date_range("2024-01-01", periods=3, freq="D", tz="UTC")
+    data = pd.Series([1.0, 2.0, 3.0], index=index, name="t2m")
+    if kind == "frame":
+        Subplot().line(data.to_frame(), y="t2m")
+    else:
+        Subplot().line(data)
+    plt.close("all")
 
 
 def test_index_as_coordinate(station):

@@ -144,7 +144,7 @@ class Source:
         u_units: str | None = None,
         v_units: str | None = None,
     ):
-        self._extractor = _get_extractor(data, metadata)
+        self._extractor = _get_extractor(data, metadata, x=x, y=y, z=z, u=u, v=v, context=context)
         self._x_spec = x
         self._y_spec = y
         self._z_spec = z
@@ -690,7 +690,17 @@ def _is_array_like(value: Any) -> bool:
     return isinstance(value, (np.ndarray, list, tuple)) or is_pandas(value)
 
 
-def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
+def _get_extractor(
+    data: Any,
+    metadata: dict | None = None,
+    *,
+    x=None,
+    y=None,
+    z=None,
+    u=None,
+    v=None,
+    context: PlotContext = PlotContext.CARTESIAN_2D,
+) -> DataExtractor:
     """
     Factory to create appropriate extractor for data type.
 
@@ -700,6 +710,11 @@ def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
         Data object.
     metadata : dict, optional
         Metadata to pass to extractor.
+    x, y, z, u, v : optional
+        The coordinate specifications of the call, used to tell whether a
+        DataFrame names the column to plot.
+    context : PlotContext, optional
+        The plot context of the call.
 
     Returns
     -------
@@ -713,7 +728,10 @@ def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
     # Check for pandas types
     from earthkit.plots.sources.extractors.pandas import PandasExtractor, is_pandas
 
-    if is_pandas(data):
+    # A multi-column DataFrame which names no column to plot is ambiguous. It
+    # is left to the generic (numpy) path below, as before the introduction of
+    # PandasExtractor: one line per column, against the position of the values.
+    if is_pandas(data) and not PandasExtractor.is_ambiguous(data, x, y, z, u, v, context):
         return PandasExtractor(data, metadata=metadata)
 
     # Check for xarray types

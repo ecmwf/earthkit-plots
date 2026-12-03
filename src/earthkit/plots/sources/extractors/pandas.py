@@ -28,9 +28,12 @@ Dataset attrs                          ``DataFrame.attrs``
 =====================================  =====================================
 
 pandas has no standard place for the units of a column. They are read from
-``attrs["units"]``, which is either a string (the units of a Series) or a
-mapping from column names to units (for the columns of a DataFrame)::
+``attrs["units"]``, which is either a string or a mapping from column names to
+units. A string describes "the" variable, so it is used only for a Series or a
+single-column DataFrame; the columns of a multi-column DataFrame (and its index)
+take their units from a mapping only::
 
+    series.attrs["units"] = "K"
     df.attrs["units"] = {"airTemperature": "K", "pressure": "Pa"}
 """
 
@@ -89,11 +92,19 @@ def _parse_time(value):
     return timestamp.to_pydatetime()
 
 
-def _units_from_attrs(attrs: dict, name) -> str | None:
+def _units_from_attrs(attrs: dict, name, single: bool = False) -> str | None:
+    """
+    Units of the variable ``name`` from ``attrs["units"]``.
+
+    A dict ``{name: units}`` gives the units per column. A string describes
+    "the" variable, so it is only used when ``single`` is true (a Series or a
+    single-column DataFrame); it is never applied to the columns of a
+    multi-column frame, nor to the index.
+    """
     units = attrs.get("units")
     if isinstance(units, dict):
         return units.get(name)
-    if isinstance(units, str):
+    if isinstance(units, str) and single:
         return units
     return None
 
@@ -145,14 +156,23 @@ class PandasExtractor(NumpyExtractor):
             return columns[0]
         return None
 
+    @property
+    def _is_single(self) -> bool:
+        """Whether the data hold a single variable (a Series, or a one-column DataFrame)."""
+        return _is_series(self.data) or len(self.data.columns) == 1
+
     def _column_units(self, name) -> str | None:
         """Units of a column: from the column's own attrs, then from the attrs of the data."""
         frame = self._frame
         if name in frame.columns:
-            units = _units_from_attrs(frame[name].attrs, name)
+            # pandas copies the attrs of a DataFrame to its columns, so in a
+            # multi-column frame a string is only the column's own if it differs
+            column_attrs = frame[name].attrs
+            own = self._is_single or column_attrs.get("units") != self.data.attrs.get("units")
+            units = _units_from_attrs(column_attrs, name, single=own)
             if units is not None:
                 return units
-        return _units_from_attrs(self.data.attrs, name)
+        return _units_from_attrs(self.data.attrs, name, single=self._is_single and name in frame.columns)
 
     def _resolve(self, spec, role: str):
         """
@@ -167,14 +187,35 @@ class PandasExtractor(NumpyExtractor):
             if spec in frame.columns:
                 return frame[spec].to_numpy(), spec, self._column_units(spec)
             if spec == frame.index.name:
-                return frame.index.to_numpy(), spec, _units_from_attrs(self.data.attrs, spec)
+                return frame.index.to_numpy(), spec, _units_from_attrs(self.data.attrs, spec, single=False)
             raise ValueError(
                 f"Column {spec!r} given for '{role}' not found; available columns are {list(frame.columns)}"
             )
         if _is_series(spec):
             name = spec.name if spec.name is not None else ""
-            return spec.to_numpy(), name, _units_from_attrs(spec.attrs, spec.name)
+            return spec.to_numpy(), name, _units_from_attrs(spec.attrs, spec.name, single=True)
         return np.atleast_1d(spec), "", None
+
+    def _value_role(self, x, y, context: PlotContext) -> str:
+        """The role (``"x"``, ``"y"`` or ``"z"``) of the coordinate holding the plotted values."""
+        if context.is_2d or (context.is_geographic and x is not None and y is not None):
+            return "z"
+        return "x" if self._is_index(y) else "y"
+
+    @classmethod
+    def is_ambiguous(cls, data, x, y, z, u, v, context: PlotContext) -> bool:
+        """
+        Whether a DataFrame has several columns and the call names none to plot.
+
+        The plotted column cannot be chosen then. Such calls are not handled
+        by this extractor (see ``_get_extractor``), so that they keep the
+        behaviour they had before pandas objects had a dedicated extractor.
+        """
+        if not is_pandas(data) or _is_series(data) or len(data.columns) <= 1:
+            return False
+        role = cls(data)._value_role(x, y, context)
+        named = {"x": x, "y": y, "z": z}[role]
+        return named is None and u is None
 
     def _is_index(self, spec) -> bool:
         """Whether ``spec`` names the index of the data (rather than a column)."""
@@ -183,9 +224,11 @@ class PandasExtractor(NumpyExtractor):
 
     def _default_x(self):
         """The index of the data, when it is meaningful as an x coordinate."""
+        from pandas.api.types import is_datetime64_any_dtype
+
         index = self.data.index
-        if index.name is not None or np.issubdtype(index.dtype, np.datetime64):
-            return index.to_numpy(), index.name or "", _units_from_attrs(self.data.attrs, index.name)
+        if index.name is not None or is_datetime64_any_dtype(index.dtype):
+            return index.to_numpy(), index.name or "", _units_from_attrs(self.data.attrs, index.name, single=False)
         return None
 
     # ------------------------------------------------------------------
@@ -216,10 +259,7 @@ class PandasExtractor(NumpyExtractor):
         # the index is the independent variable, so e.g. a vertical profile is
         # plotted with ``x="temperature", y="pressure"`` from a frame indexed by
         # pressure. The values default to the only column of the data.
-        if context.is_2d or (context.is_geographic and resolved["x"] and resolved["y"]):
-            value_role = "z"
-        else:
-            value_role = "x" if self._is_index(y) else "y"
+        value_role = self._value_role(x, y, context)
         if resolved[value_role] is None and resolved["u"] is None:
             column = self._default_column()
             if column is None:
@@ -228,7 +268,11 @@ class PandasExtractor(NumpyExtractor):
                     f"with {value_role}=..."
                 )
             if _is_series(self.data):
-                resolved[value_role] = (self.data.to_numpy(), column, _units_from_attrs(self.data.attrs, column))
+                resolved[value_role] = (
+                    self.data.to_numpy(),
+                    column,
+                    _units_from_attrs(self.data.attrs, column, single=True),
+                )
             else:
                 resolved[value_role] = self._resolve(column, value_role)
         if value_role == "y" and resolved["x"] is None:
@@ -315,7 +359,9 @@ class PandasExtractor(NumpyExtractor):
             return primary
 
         value = self.data.attrs.get(key)
-        if value is not None and not (key == "units" and isinstance(value, dict)):
+        if key == "units" and (isinstance(value, dict) or not self._is_single):
+            return default
+        if value is not None:
             return value
         return default
 
@@ -338,8 +384,10 @@ class PandasExtractor(NumpyExtractor):
 
         valid = _first(VALID_TIME_COLUMNS)
         if valid is None:
+            from pandas.api.types import is_datetime64_any_dtype
+
             index = self.data.index
-            if np.issubdtype(index.dtype, np.datetime64) and index.nunique() == 1:
+            if is_datetime64_any_dtype(index.dtype) and index.nunique() == 1:
                 valid = _parse_time(index[0])
         base = _first(BASE_TIME_COLUMNS)
         lead = None
