@@ -55,6 +55,9 @@ BASE_TIME_COLUMNS = ("forecast_reference_time", "base_time", "initial_time")
 #: Names of columns holding the lead time, in order of preference.
 LEAD_TIME_COLUMNS = ("step", "lead_time")
 
+#: Other names of columns holding metadata, tried in order when no column has the key's own name.
+METADATA_COLUMN_ALIASES = {"latitude": ("lat",), "longitude": ("lon",)}
+
 
 def is_pandas(data: Any) -> bool:
     """Whether ``data`` is a pandas DataFrame or Series (without importing pandas)."""
@@ -332,7 +335,8 @@ class PandasExtractor(NumpyExtractor):
 
         1. User-provided metadata
         2. ``attrs`` of the plotted Series (for ``units``, of the plotted column)
-        3. A constant column named ``key`` (e.g. the latitude of a station)
+        3. A constant column named ``key`` (e.g. the latitude of a station), or
+           one of its aliases in :data:`METADATA_COLUMN_ALIASES` (e.g. ``lat``/``lon``)
         4. The name of the plotted column, for the ``name`` key
         5. ``attrs`` of the DataFrame
         """
@@ -352,6 +356,11 @@ class PandasExtractor(NumpyExtractor):
                 return value
 
         value = self._constant(key)
+        if value is None:
+            for alias in METADATA_COLUMN_ALIASES.get(key, ()):
+                value = self._constant(alias)
+                if value is not None:
+                    break
         if value is not None:
             return value
 

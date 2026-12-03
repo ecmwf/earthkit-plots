@@ -238,9 +238,7 @@ def test_data_keyword_with_components_in_knots(profile):
 
 
 def test_data_keyword_with_speed_direction(station):
-    (line,) = Hodograph().wind(
-        data=station, speed="windSpeed", direction="windDirection", p="pressure", p_units="Pa"
-    )
+    (line,) = Hodograph().wind(data=station, speed="windSpeed", direction="windDirection", p="pressure", p_units="Pa")
     np.testing.assert_allclose(line.get_xdata(), [0.0, 10.0, -4.0, 0.0], atol=1e-9)
     np.testing.assert_allclose(line.get_ydata(), [5.0, 0.0, 0.0, -7.0], atol=1e-9)
 

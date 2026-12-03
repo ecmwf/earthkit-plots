@@ -422,7 +422,7 @@ class Hodograph(Subplot):
         --------
         >>> hodo.wind(u, v, p=p)
         >>> hodo.wind(data=df, u="u", v="v", p="pressure")
-        >>> hodo.wind(df, speed="windSpeed", direction="windDirection", p="pressure", p_units="Pa")
+        >>> hodo.wind(df, speed="wind_speed", direction="wind_dir", p="pressure", p_units="Pa")
         """
         is_frame = profiles.is_pandas(u) and type(u).__name__ == "DataFrame"
         if is_frame and data is not None:

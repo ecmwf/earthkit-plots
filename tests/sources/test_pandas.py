@@ -197,6 +197,20 @@ def test_constant_columns_are_metadata(station):
     assert source.metadata("pressure") is None
 
 
+def test_lat_lon_columns_are_latitude_longitude_metadata(station):
+    df = station.rename(columns={"latitude": "lat", "longitude": "lon"})
+    source = get_source(df, x="pressure", y="airTemperature", context=PlotContext.CARTESIAN_1D)
+    assert source.metadata("latitude") == pytest.approx(4.27)
+    assert source.metadata("longitude") == pytest.approx(117.88)
+
+
+def test_latitude_column_wins_over_lat_alias(station):
+    df = station.assign(lat=1.0, lon=2.0)
+    source = get_source(df, x="pressure", y="airTemperature", context=PlotContext.CARTESIAN_1D)
+    assert source.metadata("latitude") == pytest.approx(4.27)
+    assert source.metadata("longitude") == pytest.approx(117.88)
+
+
 def test_constant_column_ignores_missing_values(station):
     station.loc[2, "latitude"] = np.nan
     source = get_source(station, x="pressure", y="airTemperature", context=PlotContext.CARTESIAN_1D)

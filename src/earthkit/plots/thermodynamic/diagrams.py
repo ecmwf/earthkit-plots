@@ -319,7 +319,7 @@ class ThermoDiagram(Subplot):
 
         Examples
         --------
-        >>> tephi.temperature(df, column="airTemperature", p="pressure", units="K", p_units="Pa")
+        >>> tephi.temperature(df, column="t", p="pressure", units="K", p_units="Pa")
         >>> tephi.title("Station at {latitude:%Lt}, {longitude:%Ln}")
         """
         defaults = {"color": TEMPERATURE_COLOR, "linewidth": 2, "label": "Temperature", "zorder": 3}
