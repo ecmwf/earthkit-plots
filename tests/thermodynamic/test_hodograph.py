@@ -220,6 +220,54 @@ def test_dataframe_components_must_be_column_names(station):
         Hodograph().wind(station, station["windSpeed"], p="pressure")
 
 
+@pytest.fixture
+def profile():
+    return pd.DataFrame({"pressure": P, "uu": U, "vv": V})
+
+
+def test_data_keyword_with_components(profile):
+    (line,) = Hodograph().wind(data=profile, u="uu", v="vv", p="pressure")
+    np.testing.assert_allclose(line.get_xdata(), U)
+    np.testing.assert_allclose(line.get_ydata(), V)
+
+
+def test_data_keyword_with_components_in_knots(profile):
+    (line,) = Hodograph(units="knots").wind(data=profile, u="uu", v="vv", p="pressure")
+    np.testing.assert_allclose(line.get_xdata(), U / 0.514444, rtol=1e-4)
+    np.testing.assert_allclose(line.get_ydata(), V / 0.514444, rtol=1e-4)
+
+
+def test_data_keyword_with_speed_direction(station):
+    (line,) = Hodograph().wind(
+        data=station, speed="windSpeed", direction="windDirection", p="pressure", p_units="Pa"
+    )
+    np.testing.assert_allclose(line.get_xdata(), [0.0, 10.0, -4.0, 0.0], atol=1e-9)
+    np.testing.assert_allclose(line.get_ydata(), [5.0, 0.0, 0.0, -7.0], atol=1e-9)
+
+
+def test_data_keyword_with_bins(profile):
+    lines = Hodograph().wind(data=profile, u="uu", v="vv", p="pressure", bins=[1050, 600, 150])
+    assert len(lines) == 2
+    assert (lines[0].get_xdata()[-1], lines[0].get_ydata()[-1]) == (lines[1].get_xdata()[0], lines[1].get_ydata()[0])
+
+
+def test_positional_dataframe_with_components_is_an_error(profile):
+    with pytest.raises(TypeError, match=r"data=df, u="):
+        Hodograph().wind(profile, "uu", "vv", "pressure")
+    with pytest.raises(TypeError, match=r"data=df, u="):
+        Hodograph().wind(profile, v="vv", p="pressure")
+
+
+def test_data_and_positional_dataframe_is_an_error(profile):
+    with pytest.raises(TypeError, match="once"):
+        Hodograph().wind(profile, data=profile, speed="uu", direction="vv", p="pressure")
+
+
+def test_data_must_be_a_dataframe():
+    with pytest.raises(TypeError, match="DataFrame"):
+        Hodograph().wind(data=U, u="uu", v="vv", p="pressure")
+
+
 def test_figure_add_hodograph():
     fig = ekp.Figure(rows=1, columns=2)
     skewt = fig.add_skewt()

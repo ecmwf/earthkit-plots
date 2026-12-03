@@ -375,6 +375,8 @@ class Hodograph(Subplot):
         bins=None,
         colors=None,
         labels=None,
+        *,
+        data=None,
         **kwargs,
     ):
         """
@@ -383,9 +385,7 @@ class Hodograph(Subplot):
         Parameters
         ----------
         u, v : xarray.DataArray, array-like or str, optional
-            Wind components. A pandas DataFrame may be given as the first
-            argument, and the components (or ``speed`` and ``direction``) and
-            ``p`` are then the names of its columns.
+            Wind components. With ``data``, the names of its columns.
         p : xarray.DataArray, array-like or str, optional
             Pressure of the profile, required for plain arrays.
         speed, direction : xarray.DataArray, array-like or str, optional
@@ -393,6 +393,11 @@ class Hodograph(Subplot):
             wind blows from), used instead of ``u`` and ``v``.
         p_units : str, optional
             Units of ``p`` when they are not known from the data. Default ``"hPa"``.
+        data : pandas.DataFrame, optional
+            A profile whose columns hold the wind: ``u``, ``v`` (or ``speed``,
+            ``direction``) and ``p`` are then the names of its columns. For
+            ``speed`` and ``direction`` the DataFrame may also be given as the
+            first positional argument.
         units : {"m/s", "knots"}, optional
             Units of the wind. Default ``"m/s"``. They are converted to the
             units of the hodograph.
@@ -416,13 +421,22 @@ class Hodograph(Subplot):
         Examples
         --------
         >>> hodo.wind(u, v, p=p)
+        >>> hodo.wind(data=df, u="u", v="v", p="pressure")
         >>> hodo.wind(df, speed="windSpeed", direction="windDirection", p="pressure", p_units="Pa")
         """
-        data = None
-        if profiles.is_pandas(u) and type(u).__name__ == "DataFrame":
+        is_frame = profiles.is_pandas(u) and type(u).__name__ == "DataFrame"
+        if is_frame and data is not None:
+            raise TypeError("Give the DataFrame once: either as data=df or as the first argument, not both")
+        if is_frame:
+            # shortcut hodo.wind(df, speed=..., direction=...): the first argument is the DataFrame
+            if v is not None:
+                raise TypeError(
+                    "With a DataFrame as the first argument, the u column cannot be told from v; "
+                    "give the wind components as column names with data=df, u='...', v='...'"
+                )
             data, u = u, None
-            if v is not None and not isinstance(v, str):
-                raise TypeError("With a DataFrame, give the wind components as column names: u='...', v='...'")
+        elif data is not None and type(data).__name__ != "DataFrame":
+            raise TypeError("data must be a pandas DataFrame, with the wind components given as column names")
         frame = self._wind_frame(data, u, v, p, speed, direction, p_units, units)
 
         if len(frame):
