@@ -197,10 +197,11 @@ class SidePanel:
         -------
         matplotlib.collections.PolyCollection
         """
-        lo, p_lo = profiles.extract(lower, p=p, kind="raw", p_units=p_units)
-        hi, p_hi = profiles.extract(upper, p=p, kind="raw", p_units=p_units)
-        if p_lo.shape != p_hi.shape or not np.allclose(p_lo, p_hi):
+        lo, p_lo = profiles.extract(lower, p=p, kind="raw", p_units=p_units, dropna=False)
+        hi, p_hi = profiles.extract(upper, p=p, kind="raw", p_units=p_units, dropna=False)
+        if not profiles.same_levels(p_lo, p_hi):
             raise ValueError("lower and upper must be on the same pressure levels")
+        p_lo, lo, hi = profiles.joint_finite(p_lo, lo, hi)
         style = {"color": PANEL_COLOR, "alpha": alpha, "linewidth": 0, "zorder": 1.2, **kwargs}
         return self.ax.fill_betweenx(self.pressure_to_y(p_lo), lo, hi, **style)
 

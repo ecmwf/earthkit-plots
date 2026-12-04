@@ -346,6 +346,9 @@ class ThermoDiagram(Subplot):
             # through the standard plotting pipeline.
             name = profiles.find_pressure_coord(data)
             if data.ndim == 1:
+                # Drop the levels with a missing value or pressure, as for the other input types
+                ok = np.isfinite(data.values.astype(float)) & np.isfinite(data.coords[name].values.astype(float))
+                data = data.isel({name: np.flatnonzero(ok)})
                 return self.line(data, y=name, x_units="celsius", y_units="hPa", **style)
         values, p_hpa = profiles.extract(data, p=p, kind=kind, units=units, p_units=p_units)
         return self.line(x=values, y=p_hpa, **style)
@@ -454,11 +457,17 @@ class ThermoDiagram(Subplot):
             td = profiles.dewpoint_from_specific_humidity(q, p_hpa)
         elif relative_humidity is not None and temperature is not None:
             r, p_hpa = profiles.extract(
-                relative_humidity, p=p, kind="relative_humidity", units=relative_humidity_units, p_units=p_units
+                relative_humidity,
+                p=p,
+                kind="relative_humidity",
+                units=relative_humidity_units,
+                p_units=p_units,
+                dropna=False,
             )
-            t, p_t = profiles.extract(temperature, p=p, kind="temperature", units=units, p_units=p_units)
-            if not np.array_equal(p_hpa, p_t):
+            t, p_t = profiles.extract(temperature, p=p, kind="temperature", units=units, p_units=p_units, dropna=False)
+            if not profiles.same_levels(p_hpa, p_t):
                 raise ValueError("relative_humidity and temperature must be on the same pressure levels")
+            p_hpa, r, t = profiles.joint_finite(p_hpa, r, t)
             td = profiles.dewpoint_from_relative_humidity(t, r)
         else:
             raise ValueError("Provide the dewpoint, specific_humidity, or relative_humidity and temperature")
@@ -503,10 +512,12 @@ class ThermoDiagram(Subplot):
         >>> q = t_ens.quantile([0.25, 0.75], dim="member", keep_attrs=True)
         >>> tephi.envelope(q.sel(quantile=0.25), q.sel(quantile=0.75), color="red")
         """
-        lo, p_lo = profiles.extract(lower, p=p, kind="temperature", units=units, p_units=p_units, column=column)
-        hi, p_hi = profiles.extract(upper, p=p, kind="temperature", units=units, p_units=p_units, column=column)
-        if p_lo.shape != p_hi.shape or not np.allclose(p_lo, p_hi):
+        kw = {"p": p, "kind": "temperature", "units": units, "p_units": p_units, "column": column, "dropna": False}
+        lo, p_lo = profiles.extract(lower, **kw)
+        hi, p_hi = profiles.extract(upper, **kw)
+        if not profiles.same_levels(p_lo, p_hi):
             raise ValueError("lower and upper must be on the same pressure levels")
+        p_lo, lo, hi = profiles.joint_finite(p_lo, lo, hi)
         style = {"color": TEMPERATURE_COLOR, "alpha": alpha, "linewidth": 0, "zorder": 1.2, **kwargs}
         return self.ax.fill_betweenx(p_lo, lo, hi, **style)
 

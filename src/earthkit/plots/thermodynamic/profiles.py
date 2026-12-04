@@ -65,7 +65,7 @@ def _pandas_units(data, name):
 PRESSURE_COLUMN = "pressure"
 
 
-def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_units="hPa"):
+def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_units="hPa", dropna=True):
     """
     Prepare a profile from a pandas object for plotting through the standard pipeline.
 
@@ -94,6 +94,10 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
     p_units : str
         Units of the pressure when ``attrs["units"]`` does not give them. Default hPa;
         pressures above 1500 hPa trigger a warning.
+    dropna : bool
+        Drop the levels where the value or the pressure is missing (default).
+        Callers combining several profiles disable it and drop the levels
+        jointly (see :func:`joint_finite`).
 
     Returns
     -------
@@ -157,7 +161,8 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
 
     frame[column] = values
     frame[p_name] = pressure
-    frame = frame[np.isfinite(values) & np.isfinite(pressure)]
+    if dropna:
+        frame = frame[np.isfinite(values) & np.isfinite(pressure)]
     frame = frame.sort_values(p_name, ascending=False, kind="stable").set_index(p_name)
     units_map.update({column: value_units, p_name: "hPa"})
     frame.attrs = {**data.attrs, "units": {k: v for k, v in units_map.items() if v is not None}}
@@ -309,7 +314,7 @@ def pressure_units(data, name):
     return "Pa" if name in ("isobaricInPa", "plev") else "hPa"
 
 
-def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=None):
+def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=None, dropna=True):
     """
     Extract a profile as numpy arrays in diagram units.
 
@@ -334,6 +339,10 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
     column : str, optional
         For a pandas DataFrame, the column holding the values; ``p`` may then
         be a column name too. See :func:`pandas_profile`.
+    dropna : bool
+        Drop the levels where the value or the pressure is missing (default),
+        whatever the type of ``data``. Callers combining several profiles
+        disable it and drop the levels jointly with :func:`joint_finite`.
 
     Returns
     -------
@@ -348,6 +357,7 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
             kind=kind if kind in ("temperature", "relative_humidity") else "raw",
             units=units,
             p_units=p_units,
+            dropna=dropna,
         )
         return frame[column].to_numpy(dtype=float), frame.index.to_numpy(dtype=float)
 
@@ -380,8 +390,30 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
     elif kind == "relative_humidity":
         values = relative_humidity_to_percent(values, units)
 
+    if dropna:
+        p_hpa, values = joint_finite(p_hpa, values)
     order = np.argsort(-p_hpa, kind="stable")
     return values[order], p_hpa[order]
+
+
+def joint_finite(p, *arrays):
+    """
+    Drop the levels where the pressure or any of the ``arrays`` is not finite.
+
+    Returns ``(p, *arrays)`` restricted to the levels where all are finite.
+    """
+    p = np.asarray(p, dtype=float)
+    arrays = [np.asarray(a, dtype=float) for a in arrays]
+    ok = np.isfinite(p)
+    for a in arrays:
+        ok &= np.isfinite(a)
+    return (p[ok], *(a[ok] for a in arrays))
+
+
+def same_levels(p_a, p_b):
+    """Whether two pressure arrays are the same, levels missing in both (NaN) included."""
+    p_a, p_b = np.asarray(p_a, dtype=float), np.asarray(p_b, dtype=float)
+    return p_a.shape == p_b.shape and bool(np.allclose(p_a, p_b, equal_nan=True))
 
 
 def _pressure_values(p, p_units):
@@ -470,7 +502,9 @@ def _convert_wind(u, v, units, knots):
     return u, v
 
 
-def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units=None, knots=False):
+def pandas_wind(
+    data, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units=None, knots=False, dropna=True
+):
     """
     Prepare a wind profile from the columns of a DataFrame.
 
@@ -496,6 +530,8 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
         data's metadata, else m/s.
     knots : bool
         Return the components in knots rather than m/s.
+    dropna : bool
+        Drop the levels where ``u``, ``v`` or the pressure is missing (default).
 
     Returns
     -------
@@ -553,6 +589,9 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
     frame["u"] = u_values
     frame["v"] = v_values
     frame[p_name] = pressure_to_hpa(frame[p_name].to_numpy(dtype=float), units_map.get(p_name) or p_units)
+    if dropna:
+        ok = np.isfinite(frame[[p_name, "u", "v"]].to_numpy(dtype=float)).all(axis=1)
+        frame = frame[ok]
     frame = frame.set_index(p_name)
     wind_units = "knots" if knots else "m/s"
     units_map.update({"u": wind_units, "v": wind_units, p_name: "hPa"})
@@ -589,19 +628,20 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
     """
     if u is not None and v is not None:
         units = _wind_units(_object_units(u), _object_units(v), units=units)
-        u, p_hpa = extract(u, p=p, kind="raw", p_units=p_units)
-        v, p_v = extract(v, p=p, kind="raw", p_units=p_units)
+        u, p_hpa = extract(u, p=p, kind="raw", p_units=p_units, dropna=False)
+        v, p_v = extract(v, p=p, kind="raw", p_units=p_units, dropna=False)
     elif speed is not None and direction is not None:
         units = _wind_units(_object_units(speed), units=units)
         wind = wind_backend()
 
-        speed, p_hpa = extract(speed, p=p, kind="raw", p_units=p_units)
-        direction, p_v = extract(direction, p=p, kind="raw", p_units=p_units)
+        speed, p_hpa = extract(speed, p=p, kind="raw", p_units=p_units, dropna=False)
+        direction, p_v = extract(direction, p=p, kind="raw", p_units=p_units, dropna=False)
         u, v = wind.polar_to_xy(speed, direction)
     else:
         raise ValueError("Provide u and v, or speed and direction")
-    if not np.array_equal(p_hpa, p_v):
+    if not same_levels(p_hpa, p_v):
         raise ValueError("The wind components must be on the same pressure levels")
 
+    p_hpa, u, v = joint_finite(p_hpa, u, v)
     u, v = _convert_wind(u, v, units, knots)
     return u, v, p_hpa
