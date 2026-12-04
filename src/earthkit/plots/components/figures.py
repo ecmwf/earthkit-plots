@@ -1421,6 +1421,9 @@ class Figure:
         """
         Add gridlines to every :class:`Map` subplot in the figure.
 
+        Subplots which are not maps (e.g. thermodynamic diagrams, hodographs
+        or timeseries) are skipped, and do not affect which maps are labelled.
+
         Parameters
         ----------
         sharex : bool, optional
@@ -1431,25 +1434,28 @@ class Figure:
         kwargs : dict, optional
             Additional keyword arguments to pass to the :meth:`Map.gridlines` method.
         """
+        from earthkit.plots.components.maps import Map
+
+        maps = [sp for sp in self.subplots if isinstance(sp, Map)]
+        if not maps:
+            return self if self._chainable else None
         draw_labels = kwargs.pop("draw_labels", ["left", "bottom"])
         if draw_labels is True:
             draw_labels = ["left", "right", "bottom", "top"]
-        for subplot in self.subplots:
+        for subplot in maps:
             if draw_labels:
                 subplot_draw_labels = [item for item in draw_labels]
                 if sharex and all(
-                    sp.domain == subplot.domain for sp in [s for s in self.subplots if s.column == subplot.column]
+                    sp.domain == subplot.domain for sp in [s for s in maps if s.column == subplot.column]
                 ):
                     if "top" in draw_labels and subplot.row != 0:
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "top"]
-                    if "bottom" in draw_labels and subplot.row != max(sp.row for sp in self.subplots):
+                    if "bottom" in draw_labels and subplot.row != max(sp.row for sp in maps):
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "bottom"]
-                if sharey and all(
-                    sp.domain == subplot.domain for sp in [s for s in self.subplots if s.row == subplot.row]
-                ):
+                if sharey and all(sp.domain == subplot.domain for sp in [s for s in maps if s.row == subplot.row]):
                     if "left" in draw_labels and subplot.column != 0:
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "left"]
-                    if "right" in draw_labels and subplot.column != max(sp.column for sp in self.subplots):
+                    if "right" in draw_labels and subplot.column != max(sp.column for sp in maps):
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "right"]
             else:
                 subplot_draw_labels = False

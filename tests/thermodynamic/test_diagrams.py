@@ -673,3 +673,45 @@ def test_envelope_requires_same_levels():
 def test_envelope_numpy_requires_pressure():
     with pytest.raises(ValueError):
         SkewT().envelope(T, T + 1.0)
+
+
+def _gridliners(ax):
+    from cartopy.mpl.gridliner import Gridliner
+
+    return [a for a in ax.get_children() if isinstance(a, Gridliner)]
+
+
+def test_diagram_has_no_gridlines_method():
+    # Thermodynamic diagrams use ``grid()``; ``gridlines`` is the map-only API
+    fig = ekp.Figure(rows=1, columns=1)
+    tephi = fig.add_tephigram()
+    with pytest.raises(NotImplementedError):
+        tephi.gridlines()
+
+
+def test_figure_gridlines_skips_diagrams():
+    fig = ekp.Figure(rows=1, columns=2)
+    ekp_map = fig.add_map(row=0, column=0)
+    tephi = fig.add_tephigram(row=0, column=1)
+    grid_before = tephi.thermo_grid
+    fig.gridlines()
+    assert len(_gridliners(ekp_map.ax)) == 1
+    assert tephi.thermo_grid is grid_before
+
+
+def test_figure_gridlines_two_diagrams():
+    fig = ekp.Figure(rows=1, columns=2)
+    fig.add_tephigram(row=0, column=0)
+    fig.add_skewt(row=0, column=1)
+    fig.gridlines()
+
+
+def test_figure_gridlines_sharex_ignores_diagrams():
+    fig = ekp.Figure(rows=3, columns=2)
+    top = fig.add_map(row=0, column=0)
+    bottom = fig.add_map(row=1, column=0)
+    fig.add_tephigram(row=0, column=1)
+    fig.add_tephigram(row=2, column=0)  # below the maps, same column
+    fig.gridlines()
+    assert _gridliners(top.ax)[0].bottom_labels is False
+    assert _gridliners(bottom.ax)[0].bottom_labels is True

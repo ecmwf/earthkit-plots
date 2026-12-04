@@ -261,9 +261,6 @@ class ThermoDiagram(Subplot):
             self._draw_grid()
         return self
 
-    # Alias matching the name used by Subplot for maps
-    gridlines = grid
-
     def _plot_kwargs(self, source):
         return {}
 

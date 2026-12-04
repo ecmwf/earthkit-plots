@@ -28,6 +28,9 @@ New features
 Bug fixes
 +++++++++
 
+- ``Figure.gridlines()`` now only draws gridlines on maps, so figures that mix maps with other
+  subplots no longer raise an error. (:pr:`288`)
+
 - Fixed unit conversion and unit comparison failures with pint 0.26 and later. Both are now
   delegated to earthkit-utils. (:pr:`259`)
 
