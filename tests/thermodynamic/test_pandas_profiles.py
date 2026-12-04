@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import warnings
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -126,3 +128,74 @@ def test_series_still_supported(sounding):
     d.temperature(t["airTemperature"], p=t["pressure"], units="K", p_units="Pa")
     (line,) = (ln for ln in d.ax.lines if ln.get_label() == "Temperature")
     np.testing.assert_allclose(line.get_ydata(), [1000, 850, 500, 300])
+
+
+# ---------------------------------------------------------------------------
+# Plausibility warnings for units left at their defaults
+# ---------------------------------------------------------------------------
+
+P_PA = np.array([100000.0, 85000.0, 50000.0])
+T_K = np.array([288.0, 280.0, 250.0])
+
+
+def test_pressure_in_pa_given_as_hpa_warns():
+    with pytest.warns(UserWarning, match="p_units='Pa'"):
+        _, p = extract(np.array([10.0, 0.0, -20.0]), p=P_PA)
+    assert p[0] == 100000.0  # plotted as given, not converted
+
+
+def test_temperature_in_kelvin_given_as_celsius_warns():
+    with pytest.warns(UserWarning, match="units='K'"):
+        values, _ = extract(T_K, p=[1000.0, 850.0, 500.0])
+    assert values[0] == 288.0 or values[-1] == 288.0
+
+
+def test_pandas_implausible_units_warn():
+    import pandas as pd
+
+    df = pd.DataFrame({"pressure": P_PA, "t": T_K})
+    with pytest.warns(UserWarning) as record:
+        pandas_profile(df, column="t", p="pressure")
+    messages = " ".join(str(w.message) for w in record)
+    assert "p_units='Pa'" in messages and "units='K'" in messages
+
+
+def test_pandas_correct_units_do_not_warn():
+    import pandas as pd
+
+    df = pd.DataFrame({"pressure": P_PA, "t": T_K})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        pandas_profile(df, column="t", p="pressure", units="K", p_units="Pa")
+        extract(T_K, p=P_PA, units="K", p_units="Pa")
+        extract(np.array([np.nan, np.nan]), p=[np.nan, np.nan])
+        extract(np.array([0.5, 0.2]), p=[900.0, 500.0], kind="relative_humidity")
+
+
+def test_xarray_unitless_pressure_warns_for_pa():
+    import xarray as xr
+
+    da = xr.DataArray([15.0, 0.0, -20.0], dims="pressure", coords={"pressure": P_PA})
+    with pytest.warns(UserWarning, match="Pa"):
+        extract(da)
+
+
+def test_xarray_unitless_plev_is_pa():
+    import xarray as xr
+
+    da = xr.DataArray([15.0, 0.0, -20.0], dims="plev", coords={"plev": P_PA})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _, p = extract(da)
+    assert list(p) == [1000.0, 850.0, 500.0]
+
+
+@pytest.mark.parametrize("name", ["pressure", "level", "lev"])
+def test_xarray_other_unitless_coordinates_are_hpa(name):
+    import xarray as xr
+
+    da = xr.DataArray([15.0, 0.0, -20.0], dims=name, coords={name: [1000.0, 850.0, 500.0]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _, p = extract(da)
+    assert list(p) == [1000.0, 850.0, 500.0]

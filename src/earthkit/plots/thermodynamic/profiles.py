@@ -14,6 +14,9 @@
 
 """Helpers to extract vertical profiles (soundings) for thermodynamic diagrams."""
 
+import sys
+import warnings
+
 import numpy as np
 
 from earthkit.plots.thermodynamic.transforms import T_C2K, wind_backend
@@ -80,9 +83,10 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
         How the values are converted: temperatures to °C.
     units : str, optional
         Units of the values. Read from ``attrs["units"]`` when not given;
-        temperatures default to °C.
+        temperatures default to °C; values above 100 °C trigger a warning.
     p_units : str
-        Units of the pressure when ``attrs["units"]`` does not give them. Default hPa.
+        Units of the pressure when ``attrs["units"]`` does not give them. Default hPa;
+        pressures above 1500 hPa trigger a warning.
 
     Returns
     -------
@@ -164,20 +168,60 @@ def _units(obj):
     return str(getattr(obj, "attrs", {}).get("units", "")).strip()
 
 
+#: Pressures above this (hPa) are taken to be mislabelled Pa.
+_MAX_PLAUSIBLE_HPA = 1500.0
+#: Temperatures above this (°C) are taken to be mislabelled kelvin.
+_MAX_PLAUSIBLE_CELSIUS = 100.0
+
+
+def _warn_implausible(message):
+    """Emit a UserWarning attributed to the first caller outside earthkit.plots."""
+    level = 1
+    frame = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__", "").startswith("earthkit.plots"):
+        frame = frame.f_back
+        level += 1
+    warnings.warn(message, UserWarning, stacklevel=level + 1)
+
+
 def pressure_to_hpa(p, units="hPa"):
-    """Convert pressure values in ``units`` to hPa."""
+    """
+    Convert pressure values in ``units`` to hPa.
+
+    Warns, without altering the values, when the result exceeds 1500 hPa,
+    which usually means the units were not given as Pa.
+    """
     key = str(units).replace(" ", "").lower()
     if key not in _PRESSURE_FACTORS:
         raise ValueError(f"Unsupported pressure units {units!r}; expected one of hPa, Pa, kPa")
-    return np.asarray(p, dtype=float) * _PRESSURE_FACTORS[key]
+    hpa = np.asarray(p, dtype=float) * _PRESSURE_FACTORS[key]
+    finite = hpa[np.isfinite(hpa)]
+    if finite.size and finite.max() > _MAX_PLAUSIBLE_HPA:
+        _warn_implausible(
+            f"Pressures up to {finite.max():.0f} hPa are implausible; are they in Pa? "
+            "Pass p_units='Pa' (or set the units attribute)."
+        )
+    return hpa
 
 
 def temperature_to_celsius(t, units="celsius"):
-    """Convert temperature values in ``units`` to °C."""
+    """
+    Convert temperature values in ``units`` to °C.
+
+    Warns, without altering the values, when the result exceeds 100 °C,
+    which usually means the units were not given as K.
+    """
     key = str(units).replace(" ", "").lower()
     if key not in _TEMPERATURE_OFFSETS:
         raise ValueError(f"Unsupported temperature units {units!r}; expected K or celsius")
-    return np.asarray(t, dtype=float) + _TEMPERATURE_OFFSETS[key]
+    celsius = np.asarray(t, dtype=float) + _TEMPERATURE_OFFSETS[key]
+    finite = celsius[np.isfinite(celsius)]
+    if finite.size and finite.max() > _MAX_PLAUSIBLE_CELSIUS:
+        _warn_implausible(
+            f"Temperatures up to {finite.max():.0f} °C are implausible; are they in kelvin? "
+            "Pass units='K' (or set the units attribute)."
+        )
+    return celsius
 
 
 def find_pressure_coord(data):
@@ -204,12 +248,17 @@ def find_pressure_coord(data):
 
 
 def pressure_units(data, name):
-    """Units of the pressure coordinate ``name``, defaulting to hPa when not set."""
+    """
+    Units of the pressure coordinate ``name``.
+
+    Taken from its ``units`` attribute; when unset, ``isobaricInPa`` and ``plev``
+    (CF/CMIP) are taken as Pa and any other name as hPa.
+    """
     units = _units(data.coords[name])
     if units:
         return units
     # GRIB-style names imply the units
-    return "Pa" if name == "isobaricInPa" else "hPa"
+    return "Pa" if name in ("isobaricInPa", "plev") else "hPa"
 
 
 def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=None):
@@ -228,9 +277,11 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         returned as they are.
     units : str, optional
         Units of ``data``. Read from the ``units`` attribute of xarray objects;
-        for plain arrays temperatures default to °C.
+        for plain arrays temperatures default to °C. Implausible magnitudes
+        (above 100 °C) trigger a warning.
     p_units : str
-        Units of ``p`` when it is a plain array. Default hPa.
+        Units of ``p`` when it is a plain array. Default hPa; pressures above
+        1500 hPa trigger a warning.
     column : str, optional
         For a pandas DataFrame, the column holding the values; ``p`` may then
         be a column name too. See :func:`pandas_profile`.

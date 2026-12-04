@@ -366,10 +366,12 @@ class ThermoDiagram(Subplot):
         units : str, optional
             Units of the input ``data`` when it is a plain array (default °C)
             or has no ``units`` attribute, e.g. ``"K"``. Not a conversion
-            target: the diagram always plots in °C.
+            target: the diagram always plots in °C. Values above 100 °C
+            trigger a warning (kelvin passed as °C).
         p_units : str, optional
             Units of ``p`` when it is a plain array or has no units attribute.
-            Default ``"hPa"``.
+            Default ``"hPa"``; pressures above 1500 hPa trigger a warning (Pa
+            passed as hPa).
         column : str, optional
             For a pandas DataFrame, the column holding the temperature. Levels
             with missing values are dropped, and the other columns provide
@@ -413,7 +415,8 @@ class ThermoDiagram(Subplot):
         units : str, optional
             Units of the input ``data`` or ``temperature`` when they are plain
             arrays (default °C) or have no ``units`` attribute. Not a
-            conversion target: the diagram always plots in °C.
+            conversion target: the diagram always plots in °C. Implausible
+            magnitudes (above 100 °C, or 1500 hPa) trigger a warning.
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         specific_humidity : xarray.DataArray or array-like, optional
@@ -469,7 +472,8 @@ class ThermoDiagram(Subplot):
         units : str, optional
             Units of the input profiles when they are plain arrays (default °C)
             or have no ``units`` attribute, e.g. ``"K"``. Not a conversion
-            target: the diagram always plots in °C.
+            target: the diagram always plots in °C. Implausible magnitudes
+            (above 100 °C, or 1500 hPa) trigger a warning.
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         alpha : float, optional

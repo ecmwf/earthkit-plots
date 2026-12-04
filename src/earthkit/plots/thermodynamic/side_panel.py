@@ -162,7 +162,8 @@ class SidePanel:
             Pressure of the profile, required when ``data`` is a plain array.
             Taken from the pressure coordinate of xarray objects.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
+            Units of ``p`` when it is a plain array. Default ``"hPa"``;
+            pressures above 1500 hPa trigger a warning.
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.plot`.
 
