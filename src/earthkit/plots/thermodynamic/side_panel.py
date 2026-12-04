@@ -28,6 +28,7 @@ horizontal lines into the panel.
 
 import numpy as np
 from matplotlib.ticker import FixedFormatter, FixedLocator, MaxNLocator, NullLocator
+from matplotlib.transforms import blended_transform_factory
 
 from earthkit.plots.thermodynamic import profiles
 from earthkit.plots.thermodynamic.ticks import _format_number
@@ -236,7 +237,8 @@ class SidePanel:
             Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
             Default ``True``.
         x : float, optional
-            Position of the column on the x axis of the panel. Default: its centre.
+            Position of the column on the x axis of the panel, in data
+            coordinates. Default: the centre of the panel, whatever its x limits.
         every : int, optional
             Plot every n-th level.
         **kwargs
@@ -253,12 +255,16 @@ class SidePanel:
         u, v, p_hpa = u[sel], v[sel], p_hpa[sel]
 
         if x is None:
-            x = 0.5 * sum(self.ax.get_xlim())
-            # The barbs do not change the x limits: keep the column in the
-            # centre of limits set by the other data
-            self.ax.set_autoscalex_on(False)
+            # Centre of the panel (axes coordinates), whatever its x limits,
+            # which then still fit the other data of the panel
+            x = 0.5
+            style_transform = blended_transform_factory(self.ax.transAxes, self.ax.transData)
+        else:
+            style_transform = None
         y = self.pressure_to_y(p_hpa)
         _, _, y0, y1 = self.diagram.extent
         ok = np.isfinite(y) & np.isfinite(u) & np.isfinite(v) & (y >= y0) & (y <= y1)
         style = {"length": 6, "linewidth": 0.8, "color": "#333333", "zorder": 3, "clip_on": False, **kwargs}
+        if style_transform is not None:
+            style.setdefault("transform", style_transform)
         return self.ax.barbs(np.full(ok.sum(), float(x)), y[ok], u[ok], v[ok], **style)

@@ -92,13 +92,57 @@ def test_envelope_levels_must_match():
         SkewT().side_panel().envelope(lower, upper)
 
 
+def _barbs_display_x(panel, barbs):
+    panel.diagram.fig.canvas.draw()
+    return barbs.get_offset_transform().transform(barbs.get_offsets())[:, 0]
+
+
+def _panel_centre_x(panel):
+    box = panel.ax.get_window_extent()
+    return 0.5 * (box.x0 + box.x1)
+
+
+def _wind(panel):
+    return panel.wind(speed=[5, 10, 15, 20], direction=[180, 200, 220, 240], p=[1000, 850, 700, 500])
+
+
+def _line(panel):
+    return panel.line([2, 8, 15, 25], p=[1000, 850, 700, 500])
+
+
+def test_wind_then_line_fits_line():
+    d = Tephigram()
+    panel = d.side_panel()
+    barbs = _wind(panel)
+    np.testing.assert_allclose(_barbs_display_x(panel, barbs), _panel_centre_x(panel))
+    _line(panel)
+    d.fig.canvas.draw()
+    x0, x1 = panel.ax.get_xlim()
+    assert x0 <= 2 and x1 >= 25
+    np.testing.assert_allclose(_barbs_display_x(panel, barbs), _panel_centre_x(panel))
+
+
+def test_line_then_wind_keeps_xlim():
+    d = Tephigram()
+    panel = d.side_panel()
+    _line(panel)
+    d.fig.canvas.draw()
+    xlim = panel.ax.get_xlim()
+    barbs = _wind(panel)
+    d.fig.canvas.draw()
+    assert panel.ax.get_xlim() == xlim
+    np.testing.assert_allclose(_barbs_display_x(panel, barbs), _panel_centre_x(panel))
+
+
 def test_wind_in_centre():
     panel = SkewT().side_panel(xlim=(0, 20))
     u = np.full(P.shape, 10.0)
     barbs = panel.wind(u, -u, p=P)
     offsets = barbs.get_offsets()
-    np.testing.assert_allclose(offsets[:, 0], 10.0)
+    # centred in the panel, in axes coordinates (x) and data coordinates (y)
+    np.testing.assert_allclose(offsets[:, 0], 0.5)
     np.testing.assert_allclose(offsets[:, 1], panel.pressure_to_y(P))
+    np.testing.assert_allclose(_barbs_display_x(panel, barbs), _panel_centre_x(panel))
     # converted to knots by default
     np.testing.assert_allclose(barbs.u, 10.0 * 3600.0 / 1852.0)
 
@@ -136,7 +180,7 @@ def test_diagram_wind_in_existing_panel():
     panel = d.side_panel(xlim=(0, 30))
     barbs = d.wind(np.ones(P.shape), np.ones(P.shape), p=P, panel=panel)
     assert barbs.axes is panel.ax and len(d._side_panels) == 1
-    np.testing.assert_allclose(barbs.get_offsets()[:, 0], 15.0)
+    np.testing.assert_allclose(_barbs_display_x(panel, barbs), _panel_centre_x(panel))
 
 
 def test_diagram_wind_on_diagram_by_default():
