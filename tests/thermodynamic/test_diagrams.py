@@ -826,3 +826,36 @@ def test_default_tick_labels_without_format(cls):
     d = cls()
     assert "1000" in _labels(d, "y")
     assert not any("." in lbl for lbl in _labels(d, "y"))
+
+
+@pytest.mark.parametrize(
+    "method, value, match",
+    [
+        ("mixing_ratio_line", 0, "must be greater than 0"),
+        ("mixing_ratio_line", -1, "must be greater than 0"),
+        ("saturated_adiabat", 200, "gives no line"),
+        ("isotherm", -300, "below absolute zero"),
+        ("dry_adiabat", -500, "below absolute zero"),
+        ("saturated_adiabat", -300, "below absolute zero"),
+        ("isobar", 5000, "outside the range"),
+        ("isobar", 0, "must be greater than 0"),
+        ("isobar", -10, "must be greater than 0"),
+    ],
+)
+def test_single_line_invalid_values_raise(method, value, match):
+    d = Tephigram()
+    n_lines = len(d.ax.lines)
+    with pytest.raises(ValueError, match=match):
+        getattr(d, method)(value)
+    assert len(d.ax.lines) == n_lines
+
+
+@pytest.mark.parametrize(
+    "method, value",
+    [("isotherm", 0), ("isobar", 500), ("dry_adiabat", 30), ("saturated_adiabat", 20), ("mixing_ratio_line", 5)],
+)
+@pytest.mark.parametrize("cls", [SkewT, Emagram, Tephigram])
+def test_single_line_valid_values_draw(cls, method, value):
+    d = cls()
+    line = getattr(d, method)(value)
+    assert len(line.get_xdata()) >= 2

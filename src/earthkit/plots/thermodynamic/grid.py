@@ -389,14 +389,28 @@ def single_line(family, value, top_pressure=None):
     -------
     t, p : numpy.ndarray
         Temperature (°C) and pressure (hPa) along the line, from the bottom up.
+
+    Raises
+    ------
+    ValueError
+        If the family is unknown, the value is physically impossible, or the
+        value gives no line within the range of the diagrams.
     """
     if family not in LINE_GENERATORS:
         raise ValueError(f"Unknown line family {family!r}; expected one of {list(LINE_GENERATORS)}")
-    lines = LINE_GENERATORS[family](LineFamily(values=[float(value)], top_pressure=top_pressure), FULL_RANGES)
+    value = float(value)
+    if family in ("isobars", "mixing_ratios") and not value > 0:
+        unit = "hPa" if family == "isobars" else "g/kg"
+        raise ValueError(f"{family} value {value} is not physical: it must be greater than 0 {unit}")
+    if family in ("isotherms", "dry_adiabats", "saturated_adiabats") and not value > -T_C2K:
+        raise ValueError(f"{family} value {value} is not physical: it is below absolute zero (-{T_C2K} °C)")
+    lines = LINE_GENERATORS[family](LineFamily(values=[value], top_pressure=top_pressure), FULL_RANGES)
     if not lines:
         raise ValueError(f"{family} value {value} is outside the range of the diagrams")
     _, t, p = lines[0]
     ok = np.isfinite(t) & np.isfinite(p)
+    if np.count_nonzero(ok) < 2:
+        raise ValueError(f"{family} value {value} gives no line within the range of the diagrams")
     return t[ok], p[ok]
 
 
