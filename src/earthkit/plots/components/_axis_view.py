@@ -127,9 +127,9 @@ class AxisView:
         """
         from matplotlib.ticker import FuncFormatter
 
-        from earthkit.plots.components.subplots import _build_tick_formatter
+        from earthkit.plots.components.subplots import build_tick_formatter
 
-        formatter = _build_tick_formatter(format_spec)
+        formatter = build_tick_formatter(format_spec)
         self._ax.yaxis.set_major_formatter(FuncFormatter(formatter))
         return self._subplot
 
