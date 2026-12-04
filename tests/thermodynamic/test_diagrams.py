@@ -150,14 +150,43 @@ def _mixing_ratio_labels(d):
     return [a for a in d._grid_artists if a.get_gid() == "mixing_ratios-label"]
 
 
-@pytest.mark.parametrize("cls", DIAGRAMS)
-def test_mixing_ratio_lines_reach_the_top(cls):
-    d = cls(grid={"isobars": False, "isotherms": False, "dry_adiabats": False, "saturated_adiabats": False})
+_ONLY_MIXING_RATIOS = {"isobars": False, "isotherms": False, "dry_adiabats": False, "saturated_adiabats": False}
+
+
+def _mixing_ratio_lines(d):
     d.ax
-    lines = [a for a in d._grid_artists if hasattr(a, "get_xdata")]
+    return [a for a in d._grid_artists if hasattr(a, "get_xdata")]
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_mixing_ratio_lines_stop_at_600_hpa_by_default(cls):
+    d = cls(grid=_ONLY_MIXING_RATIOS)
+    lines = _mixing_ratio_lines(d)
     assert len(lines) == len(d.thermo_grid.families["mixing_ratios"].values)
-    p_top = d.pressure_range[1]
-    assert all(_line_tp(line)[1].min() <= p_top * 1.01 for line in lines)
+    assert all(_line_tp(line)[1].min() == pytest.approx(600.0, rel=1e-3) for line in lines)
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+@pytest.mark.parametrize("override", [{"top_pressure": None}, {"top_pressure": 300}])
+def test_mixing_ratio_lines_top_pressure_override(cls, override):
+    d = cls(grid={**_ONLY_MIXING_RATIOS, "mixing_ratios": override})
+    lines = _mixing_ratio_lines(d)
+    if override["top_pressure"] is None:
+        # up to the top of the diagram
+        assert all(_line_tp(line)[1].min() <= d.pressure_range[1] * 1.01 for line in lines)
+    else:
+        assert all(_line_tp(line)[1].min() == pytest.approx(300.0, rel=1e-3) for line in lines)
+
+
+def test_mixing_ratio_lines_in_a_diagram_above_600_hpa():
+    d = SkewT(pressure_range=(500, 200), grid=_ONLY_MIXING_RATIOS)
+    d.ax  # must not fail
+
+
+def test_mixing_ratio_lines_low_top():
+    d = SkewT(pressure_range=(1050, 700), grid=_ONLY_MIXING_RATIOS)
+    lines = _mixing_ratio_lines(d)
+    assert all(_line_tp(line)[1].min() == pytest.approx(700.0, rel=1e-3) for line in lines)
 
 
 def test_mixing_ratio_labels():

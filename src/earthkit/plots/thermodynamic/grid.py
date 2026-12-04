@@ -151,6 +151,10 @@ def default_families():
         "mixing_ratios": LineFamily(
             values=[0.2, 0.4, 0.7, 1, 1.5, 2, 3, 4, 5, 7, 10, 15, 20, 30],
             style={"color": purple, "linewidth": 0.6, "linestyle": (0, (2, 2))},
+            # Mixing-ratio lines are used in the lower troposphere, e.g. to find
+            # the LCL from the surface dewpoint; above about 600 hPa they only
+            # add clutter. Use ``top_pressure=None`` for full-height lines
+            top_pressure=600.0,
         ),
     }
 
@@ -283,7 +287,7 @@ def _family_values(family, lo, hi):
 def _pressure_samples(ranges, top=None):
     p_max, p_min = ranges.p
     if top is not None:
-        p_min = max(p_min, top)
+        p_min = max(p_min, min(top, p_max))
     return np.geomspace(p_max, p_min, N_SAMPLES)
 
 
