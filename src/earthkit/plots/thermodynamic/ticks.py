@@ -140,7 +140,6 @@ def apply_ticks(
     ax,
     extent,
     temperature_interval=10.0,
-    temperature_values=None,
     pressure_values=None,
     mixing_ratio_values=None,
     x_format=None,
@@ -160,9 +159,7 @@ def apply_ticks(
     if mixing_ratio_values is not None:
         xpos, xlabels = mixing_ratio_ticks(geometry, extent, mixing_ratio_values, label_format=x_format)
     else:
-        xpos, xlabels = temperature_ticks(
-            geometry, extent, interval=temperature_interval, values=temperature_values, label_format=x_format
-        )
+        xpos, xlabels = temperature_ticks(geometry, extent, interval=temperature_interval, label_format=x_format)
     ax.xaxis.set_major_locator(FixedLocator(xpos))
     ax.xaxis.set_major_formatter(FixedFormatter(xlabels))
 

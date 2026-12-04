@@ -1132,3 +1132,15 @@ def test_x_axis_temperature_on_tephigram_labels_temperatures():
 def test_x_axis_invalid():
     with pytest.raises(ValueError, match="x_axis"):
         SkewT(x_axis="dewpoint")
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_saturated_adiabat_top_limits_truncate_the_line(cls):
+    d = cls()
+    full = d.saturated_adiabat(10)
+    by_p = d.saturated_adiabat(10, top_pressure=500)
+    by_t = d.saturated_adiabat(10, top_temperature=-20)
+    assert min(by_p.get_ydata()) == pytest.approx(500)
+    assert min(full.get_ydata()) < 500
+    assert min(by_t.get_xdata()) == pytest.approx(-20)
+    assert min(full.get_xdata()) < -20

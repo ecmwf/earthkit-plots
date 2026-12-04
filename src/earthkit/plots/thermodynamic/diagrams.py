@@ -20,6 +20,7 @@ from earthkit.plots.components.subplots import Subplot
 from earthkit.plots.thermodynamic import grid, parcel, profiles
 from earthkit.plots.thermodynamic.axes import ThermoAxes
 from earthkit.plots.thermodynamic.grid import ThermoGrid
+from earthkit.plots.thermodynamic.side_panel import WIND_COLOR, SidePanel
 from earthkit.plots.thermodynamic.ticks import DEFAULT_PRESSURE_TICKS, apply_ticks
 from earthkit.plots.thermodynamic.transforms import T_C2K, EmagramGeometry, SkewTGeometry, TephigramGeometry
 
@@ -32,11 +33,8 @@ PARCEL_COLOR = "#333333"
 #: Default colour of single highlighted background lines.
 HIGHLIGHT_COLOR = "#333333"
 
-#: Default colour of wind barbs.
-WIND_COLOR = "#1a6b1a"
-
-#: Conversion factor from m/s to knots.
-KNOTS_PER_MS = profiles.KNOTS_PER_MS
+#: Default colour of the border of the info box.
+INFO_BOX_EDGE_COLOR = "#333333"
 
 
 class ThermoDiagram(Subplot):
@@ -334,9 +332,6 @@ class ThermoDiagram(Subplot):
             self._apply_ticks()
             self._draw_grid()
         return self
-
-    def _plot_kwargs(self, source):
-        return {}
 
     # ------------------------------------------------------------------
     # Profiles
@@ -667,8 +662,6 @@ class ThermoDiagram(Subplot):
         >>> panel.line(t - td)
         >>> panel.wind(u, v)
         """
-        from earthkit.plots.thermodynamic.side_panel import SidePanel
-
         panel = SidePanel(
             self,
             width=width,
@@ -817,7 +810,7 @@ class ThermoDiagram(Subplot):
         prop = {"family": "monospace", "size": fontsize, **kwargs.pop("prop", {})}
         box = AnchoredText(text, loc=loc, prop=prop, **kwargs)
         box.patch.set_boxstyle("square,pad=0.3")
-        box.patch.set_edgecolor("#333333")
+        box.patch.set_edgecolor(INFO_BOX_EDGE_COLOR)
         box.set_zorder(5)
         self.ax.add_artist(box)
         return box
@@ -826,8 +819,8 @@ class ThermoDiagram(Subplot):
     # Single background lines
     # ------------------------------------------------------------------
 
-    def _background_line(self, family, value, top_pressure, kwargs):
-        t, p = grid.single_line(family, value, top_pressure=top_pressure)
+    def _background_line(self, family, value, top_pressure, kwargs, top_temperature=None):
+        t, p = grid.single_line(family, value, top_pressure=top_pressure, top_temperature=top_temperature)
         style = {"color": HIGHLIGHT_COLOR, "linewidth": 1.5, "zorder": 1.5, **kwargs}
         (line,) = self.ax.plot(t, p, **style)
         return line
@@ -880,18 +873,29 @@ class ThermoDiagram(Subplot):
         """
         return self._background_line("dry_adiabats", theta, None, kwargs)
 
-    def saturated_adiabat(self, theta_w, **kwargs):
+    def saturated_adiabat(self, theta_w, top_pressure=None, top_temperature=None, **kwargs):
         """
         Draw the saturated (pseudo) adiabat of wet-bulb potential temperature ``theta_w`` (°C).
 
-        ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
+        Parameters
+        ----------
+        theta_w : float
+            Wet-bulb potential temperature (°C).
+        top_pressure : float, optional
+            Pressure (hPa) where the line ends. By default it reaches the top of the
+            diagram: the 200 hPa limit of the grid's saturated adiabats is not applied.
+        top_temperature : float, optional
+            Temperature (°C) where the line ends. By default it is not limited: the
+            -40 °C limit of the grid's saturated adiabats is not applied.
+        **kwargs
+            Passed to :meth:`matplotlib.axes.Axes.plot`.
 
         Returns
         -------
         matplotlib.lines.Line2D
             The plotted line.
         """
-        return self._background_line("saturated_adiabats", theta_w, None, kwargs)
+        return self._background_line("saturated_adiabats", theta_w, top_pressure, kwargs, top_temperature)
 
     def mixing_ratio_line(self, w, top_pressure=None, **kwargs):
         """

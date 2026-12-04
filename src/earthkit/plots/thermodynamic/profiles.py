@@ -125,6 +125,18 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
         values = p.to_numpy() if is_pandas(p) else np.asarray(p, dtype=float)
         if len(values) != len(frame):
             raise ValueError(f"p has {len(values)} values but the profile has {len(frame)}")
+        if column is None and p_name in frame.columns:
+            # Fine if p is the frame's own pressure column; otherwise it would be overwritten
+            try:
+                same = np.array_equal(
+                    frame[p_name].to_numpy(dtype=float), np.asarray(values, dtype=float), equal_nan=True
+                )
+            except (TypeError, ValueError):
+                same = False
+            if not same:
+                raise ValueError(
+                    f"p has the same name as the data column {p_name!r}; rename the pressure Series or pass column=..."
+                )
         frame[p_name] = values
         units_map[p_name] = (_pandas_units(p, p.name) if is_pandas(p) else None) or p_units
     elif frame.index.name is not None:

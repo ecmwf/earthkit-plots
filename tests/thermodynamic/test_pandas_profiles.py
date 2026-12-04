@@ -62,6 +62,19 @@ def test_pandas_profile(sounding):
     assert sounding["pressure"].iloc[0] == 30000.0
 
 
+def test_pandas_profile_pressure_series_named_like_the_data_column():
+    frame = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+    with pytest.raises(ValueError, match="same name as the data column 'x'"):
+        pandas_profile(frame, p=pd.Series([1000.0, 900.0, 800.0], name="x"))
+
+
+def test_pandas_profile_pressure_series_is_the_frames_own_column():
+    frame = pd.DataFrame({"t": [10.0, 5.0, 0.0], "pressure": [1000.0, 900.0, 800.0]})
+    out, column, p_name = pandas_profile(frame, p=frame["pressure"], units="celsius", p_units="hPa")
+    assert (column, p_name) == ("t", "pressure")
+    np.testing.assert_allclose(out.index, [1000, 900, 800])
+
+
 def test_pandas_profile_units_from_attrs(sounding):
     sounding.attrs["units"] = {"airTemperature": "K", "pressure": "Pa"}
     frame, _, _ = pandas_profile(sounding, column="airTemperature", p="pressure")

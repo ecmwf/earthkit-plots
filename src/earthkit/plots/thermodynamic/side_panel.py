@@ -36,6 +36,9 @@ from earthkit.plots.thermodynamic.ticks import format_number
 #: Default colour of the lines and bands of a side panel.
 PANEL_COLOR = "#0060ff"
 
+#: Default colour of wind barbs (on the diagram and in a side panel).
+WIND_COLOR = "#1a6b1a"
+
 
 class SidePanel:
     """
@@ -266,7 +269,7 @@ class SidePanel:
         y = self.pressure_to_y(p_hpa)
         _, _, y0, y1 = self.diagram.extent
         ok = np.isfinite(y) & np.isfinite(u) & np.isfinite(v) & (y >= y0) & (y <= y1)
-        style = {"length": 6, "linewidth": 0.8, "color": "#333333", "zorder": 3, "clip_on": False, **kwargs}
+        style = {"length": 6, "linewidth": 0.8, "color": WIND_COLOR, "zorder": 3, "clip_on": False, **kwargs}
         if style_transform is not None:
             style.setdefault("transform", style_transform)
         return self.ax.barbs(np.full(ok.sum(), float(x)), y[ok], u[ok], v[ok], **style)

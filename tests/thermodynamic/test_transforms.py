@@ -14,6 +14,7 @@
 
 import numpy as np
 import pytest
+from earthkit.meteo.constants import kappa
 
 from earthkit.plots.thermodynamic.transforms import (
     EmagramGeometry,
@@ -70,7 +71,7 @@ def test_tephigram_isotherms_and_dry_adiabats_are_perpendicular():
     assert _angle(g, [0, 0], [1000, 400]) == pytest.approx(45.0)
     # dry adiabat theta = 300 K at -45 degrees
     t = np.array([20.0, -30.0])
-    p = 1000.0 * ((t + 273.15) / 300.0) ** (1 / 0.285691)
+    p = 1000.0 * ((t + 273.15) / 300.0) ** (1 / kappa)
     np.testing.assert_allclose(potential_temperature(t, p), 300.0, rtol=1e-6)
     assert _angle(g, t[::-1], p[::-1]) == pytest.approx(-45.0)
 

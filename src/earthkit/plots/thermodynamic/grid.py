@@ -370,7 +370,7 @@ def _truncate_at_temperature(t, p, t_min):
 FULL_RANGES = VisibleRanges(t=(-160.0, 70.0), p=(1100.0, 1.0), theta=(-100.0, 500.0), theta_w=(-60.0, 50.0))
 
 
-def single_line(family, value, top_pressure=None):
+def single_line(family, value, top_pressure=None, top_temperature=None):
     """
     Compute one background line over the full range of the diagrams.
 
@@ -386,6 +386,8 @@ def single_line(family, value, top_pressure=None):
         ``"mixing_ratios"``.
     top_pressure : float, optional
         Pressure (hPa) where the line ends.
+    top_temperature : float, optional
+        Temperature (°C) where the line ends.
 
     Returns
     -------
@@ -410,6 +412,8 @@ def single_line(family, value, top_pressure=None):
     if not lines:
         raise ValueError(f"{family} value {value} is outside the range of the diagrams")
     _, t, p = lines[0]
+    if top_temperature is not None:
+        t, p = _truncate_at_temperature(t, p, top_temperature)
     ok = np.isfinite(t) & np.isfinite(p)
     if np.count_nonzero(ok) < 2:
         raise ValueError(f"{family} value {value} gives no line within the range of the diagrams")

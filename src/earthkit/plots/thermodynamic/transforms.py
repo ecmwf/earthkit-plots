@@ -29,6 +29,10 @@ Skew-T     x = T + c y, y = -s ln(p / p_ref)          isotherms, isobars
 Tephigram  x = (T + Y) / √2, y = (Y - T) / √2,        isotherms, dry adiabats
            Y = a ln(θ / θ_ref)
 =========  =========================================  ======================
+
+The scale ``a`` of the tephigram (the aspect of its T and ln θ axes) is a
+display choice, so areas on a tephigram are only approximately proportional
+to energy.
 """
 
 import functools
