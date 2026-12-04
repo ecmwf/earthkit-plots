@@ -276,6 +276,11 @@ class ThermoDiagram(Subplot):
             ``(minimum, maximum)`` temperature (°C) along the bottom edge.
         pressure_range : tuple of float, optional
             ``(bottom, top)`` pressure (hPa).
+
+        Returns
+        -------
+        ThermoDiagram
+            The diagram itself, so calls can be chained.
         """
         self._set_ranges(
             temperature_range if temperature_range is not None else self.temperature_range,
@@ -309,6 +314,11 @@ class ThermoDiagram(Subplot):
         ValueError
             If keyword settings are given with ``grid=False`` (or ``None``),
             or if a setting is unknown.
+
+        Returns
+        -------
+        ThermoDiagram
+            The diagram itself, so calls can be chained.
         """
         if isinstance(grid, dict):
             grid = {**grid, **kwargs}
@@ -384,6 +394,11 @@ class ThermoDiagram(Subplot):
         **kwargs
             Passed to :meth:`line` (e.g. ``color``, ``linewidth``, ``label``).
 
+        Returns
+        -------
+        list of matplotlib.lines.Line2D
+            The plotted line, as returned by :meth:`~earthkit.plots.Subplot.line`.
+
         Examples
         --------
         >>> tephi.temperature(df, column="t", p="pressure", units="K", p_units="Pa")
@@ -442,6 +457,11 @@ class ThermoDiagram(Subplot):
             all at most 1 taken as % trigger a warning.
         **kwargs
             Passed to :meth:`line`.
+
+        Returns
+        -------
+        list of matplotlib.lines.Line2D
+            The plotted line, as returned by :meth:`~earthkit.plots.Subplot.line`.
         """
         defaults = {
             "color": TEMPERATURE_COLOR,
@@ -568,6 +588,11 @@ class ThermoDiagram(Subplot):
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.barbs`.
 
+        Returns
+        -------
+        matplotlib.quiver.Barbs
+            The wind barbs, on the diagram or in the side panel.
+
         Examples
         --------
         >>> tephi.wind(u, v, p=p)  # on the diagram
@@ -683,6 +708,11 @@ class ThermoDiagram(Subplot):
             :meth:`cape_cin`. If ``False`` the temperature is plotted.
         **kwargs
             Passed to :meth:`line`.
+
+        Returns
+        -------
+        list of matplotlib.lines.Line2D
+            The plotted line, as returned by :meth:`~earthkit.plots.Subplot.line`.
 
         Examples
         --------
@@ -813,6 +843,11 @@ class ThermoDiagram(Subplot):
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.plot`.
 
+        Returns
+        -------
+        matplotlib.lines.Line2D
+            The plotted line.
+
         Examples
         --------
         >>> tephi.isotherm(0, color="red")
@@ -824,6 +859,11 @@ class ThermoDiagram(Subplot):
         Draw the isobar of pressure ``p`` (hPa).
 
         ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        matplotlib.lines.Line2D
+            The plotted line.
         """
         return self._background_line("isobars", p, None, kwargs)
 
@@ -832,6 +872,11 @@ class ThermoDiagram(Subplot):
         Draw the dry adiabat of potential temperature ``theta`` (°C).
 
         ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        matplotlib.lines.Line2D
+            The plotted line.
         """
         return self._background_line("dry_adiabats", theta, None, kwargs)
 
@@ -840,6 +885,11 @@ class ThermoDiagram(Subplot):
         Draw the saturated (pseudo) adiabat of wet-bulb potential temperature ``theta_w`` (°C).
 
         ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        matplotlib.lines.Line2D
+            The plotted line.
         """
         return self._background_line("saturated_adiabats", theta_w, None, kwargs)
 
@@ -855,6 +905,11 @@ class ThermoDiagram(Subplot):
             Pressure (hPa) where the line ends. By default it reaches the top of the diagram.
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        matplotlib.lines.Line2D
+            The plotted line.
         """
         return self._background_line("mixing_ratios", w, top_pressure, kwargs)
 

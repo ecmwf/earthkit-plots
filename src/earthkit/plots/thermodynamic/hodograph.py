@@ -248,7 +248,14 @@ class Hodograph(Subplot):
         return rings[1::2]
 
     def set_max_speed(self, max_speed, ring_interval=None):
-        """Set the radius of the outermost ring and optionally the interval between rings."""
+        """
+        Set the radius of the outermost ring and optionally the interval between rings.
+
+        Returns
+        -------
+        Hodograph
+            The hodograph itself, so calls can be chained.
+        """
         self._max_speed = float(max_speed)
         if ring_interval is not None:
             self._ring_interval = float(ring_interval)
@@ -272,6 +279,11 @@ class Hodograph(Subplot):
             - ``highlight_linewidth``: width of the highlighted rings
             - ``labels``: label the highlighted rings along the horizontal axis
             - ``fontsize``: size of the labels
+
+        Returns
+        -------
+        Hodograph
+            The hodograph itself, so calls can be chained.
         """
         if isinstance(grid, dict):
             kwargs = {**grid, **kwargs}

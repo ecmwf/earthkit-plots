@@ -1008,3 +1008,46 @@ def test_wind_panel_reads_metadata():
     d = SkewT()
     barbs = d.wind(_wind_da(u, "kt"), _wind_da(u, "kt", "v"), p=P, panel=True)
     np.testing.assert_allclose(barbs.u, 10.0)
+
+
+def test_public_methods_return_artists():
+    import matplotlib.lines as mlines
+    import matplotlib.quiver as mquiver
+
+    xr = pytest.importorskip("xarray")
+    pd = pytest.importorskip("pandas")
+    from types import SimpleNamespace
+
+    def lev(p_hpa, t_c):
+        return SimpleNamespace(p=p_hpa * 100.0, t=t_c + 273.15)
+
+    pp = np.array([200.0, 300.0, 500.0, 700.0, 850.0, 900.0, 1000.0, np.nan]) * 100.0
+    tv_env = np.array([-50.0, -40.0, -10.0, 5.0, 15.0, 18.0, 25.0, np.nan]) + 273.15
+    tv = tv_env + np.array([-3.0, 2.0, 4.0, 3.0, 1.0, -1.0, 0.0, np.nan])
+    path = SimpleNamespace(
+        p=pp, t=tv - 1.0, tv=tv, tv_env=tv_env, lcl=lev(920.0, 20.0), lfc=lev(880.0, 17.0), el=lev(250.0, -45.0)
+    )
+
+    p = np.array([1000.0, 850.0, 700.0, 500.0])
+    t = np.array([15.0, 8.0, 0.0, -20.0])
+    td = t - 5.0
+    da = xr.DataArray(t, dims="pressure", coords={"pressure": ("pressure", p, {"units": "hPa"})}, attrs={"units": "degC"})
+    df = pd.DataFrame({"pressure": p, "t": t, "td": td})
+
+    d = SkewT()
+    for lines in (
+        d.temperature(t, p=p),
+        d.temperature(da),
+        d.temperature(df, column="t", p="pressure"),
+        d.dewpoint(td, p=p),
+        d.dewpoint(da - 5),
+        d.dewpoint(df, column="td", p="pressure"),
+        d.parcel(path),
+    ):
+        assert isinstance(lines, list)
+        assert all(isinstance(line, mlines.Line2D) for line in lines)
+
+    u = np.full(p.shape, 10.0)
+    assert isinstance(d.wind(u, u, p=p), mquiver.Barbs)
+    assert isinstance(d.wind(u, u, p=p, panel=True), mquiver.Barbs)
+    assert isinstance(d.isotherm(0), mlines.Line2D)
