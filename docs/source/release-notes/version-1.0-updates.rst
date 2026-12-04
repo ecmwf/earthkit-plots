@@ -25,6 +25,9 @@ New features
   ``DataFrame`` (nor to its index); use a mapping from column names to units,
   e.g. ``df.attrs["units"] = {"t": "K", "pressure": "Pa"}``, for those. (:pr:`288`)
 
+- Thermodynamic diagrams (tephigram, skew-T and emagram) and hodographs require
+  ``earthkit-meteo>=1.4.0``, installed with ``pip install 'earthkit-plots[thermo]'``. (:pr:`288`)
+
 Bug fixes
 +++++++++
 

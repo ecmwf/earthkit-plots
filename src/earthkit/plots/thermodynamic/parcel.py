@@ -66,8 +66,8 @@ class ParcelProfiles:
         """
         if not hasattr(path, "p"):
             raise TypeError(
-                "The parcel path has no pressure; a version of earthkit-meteo whose ParcelPath has a 'p' "
-                "attribute is required"
+                "The parcel path has no pressure; earthkit-meteo>=1.4.0 is required, whose ParcelPath has a "
+                "'p' attribute: pip install 'earthkit-plots[thermo]'"
             )
         p = np.asarray(path.p, dtype=float)
         if p.ndim != 1:

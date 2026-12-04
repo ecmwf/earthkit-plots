@@ -31,6 +31,8 @@ Tephigram  x = (T + Y) / √2, y = (Y - T) / √2,        isotherms, dry adiabat
 =========  =========================================  ======================
 """
 
+import functools
+
 import numpy as np
 from matplotlib.transforms import Transform
 
@@ -41,21 +43,56 @@ T_C2K = 273.15
 P_REF = 1000.0
 
 
+#: Functions of ``earthkit.meteo.thermo.array`` used by this package.
+REQUIRED_THERMO_FUNCTIONS = (
+    "dewpoint_from_mixing_ratio",
+    "potential_temperature",
+    "pressure_on_dry_adiabat",
+    "saturation_ept",
+    "temperature_from_potential_temperature",
+    "temperature_on_moist_adiabat",
+)
+
+_INSTALL_HINT = "earthkit-meteo>=1.4.0 is required: pip install 'earthkit-plots[thermo]'"
+
+
+@functools.lru_cache(maxsize=1)
 def thermo_backend():
     """Return the ``earthkit.meteo.thermo.array`` module.
+
+    The functions used by this package are checked once, by feature detection.
 
     Raises
     ------
     ImportError
-        If earthkit-meteo is not installed.
+        If earthkit-meteo is not installed or lacks required functions.
     """
     try:
         from earthkit.meteo.thermo import array as thermo
     except ImportError as e:  # pragma: no cover - depends on the environment
+        raise ImportError(f"Thermodynamic diagrams require earthkit-meteo. {_INSTALL_HINT}") from e
+    missing = [name for name in REQUIRED_THERMO_FUNCTIONS if not hasattr(thermo, name)]
+    if missing:
+        try:
+            from importlib.metadata import version
+
+            installed = version("earthkit-meteo")
+        except Exception:  # pragma: no cover
+            installed = "unknown"
         raise ImportError(
-            "Thermodynamic diagrams require earthkit-meteo. Install it with: pip install 'earthkit-plots[thermo]'"
-        ) from e
+            f"The installed earthkit-meteo (version {installed}) lacks the functions {', '.join(missing)}. "
+            f"{_INSTALL_HINT}"
+        )
     return thermo
+
+
+def wind_backend():
+    """Return the ``earthkit.meteo.wind.array`` module."""
+    try:
+        from earthkit.meteo.wind import array as wind
+    except ImportError as e:  # pragma: no cover - depends on the environment
+        raise ImportError(f"Thermodynamic diagrams require earthkit-meteo. {_INSTALL_HINT}") from e
+    return wind
 
 
 def potential_temperature(t, p):

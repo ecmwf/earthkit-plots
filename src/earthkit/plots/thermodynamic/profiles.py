@@ -16,7 +16,7 @@
 
 import numpy as np
 
-from earthkit.plots.thermodynamic.transforms import T_C2K
+from earthkit.plots.thermodynamic.transforms import T_C2K, wind_backend
 
 #: Names of pressure coordinates recognised in xarray objects.
 PRESSURE_NAMES = ("pressure_level", "isobaricInhPa", "isobaricInPa", "plev", "pressure", "level", "lev", "pres")
@@ -381,7 +381,7 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
     if u is not None and v is not None:
         u_values, v_values = _values(u, "u"), _values(v, "v")
     elif speed is not None and direction is not None:
-        from earthkit.meteo.wind import array as wind
+        wind = wind_backend()
 
         u_values, v_values = wind.polar_to_xy(_values(speed, "speed"), _values(direction, "direction"))
     else:
@@ -427,7 +427,7 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         u, p_hpa = extract(u, p=p, kind="raw", p_units=p_units)
         v, p_v = extract(v, p=p, kind="raw", p_units=p_units)
     elif speed is not None and direction is not None:
-        from earthkit.meteo.wind import array as wind
+        wind = wind_backend()
 
         speed, p_hpa = extract(speed, p=p, kind="raw", p_units=p_units)
         direction, p_v = extract(direction, p=p, kind="raw", p_units=p_units)

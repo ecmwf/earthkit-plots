@@ -20,8 +20,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-pytest.importorskip("earthkit.meteo")
-
 import earthkit.plots as ekp  # noqa: E402
 from earthkit.plots.thermodynamic import Emagram, SkewT, Tephigram, ThermoGrid  # noqa: E402
 from earthkit.plots.thermodynamic.axes import ThermoAxes  # noqa: E402

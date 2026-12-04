@@ -20,8 +20,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-pytest.importorskip("earthkit.meteo")
-
 from earthkit.plots.thermodynamic import Emagram, SidePanel, SkewT, Tephigram  # noqa: E402
 
 P = np.array([1000.0, 850.0, 700.0, 500.0, 300.0, 200.0])

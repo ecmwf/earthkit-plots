@@ -22,8 +22,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-pytest.importorskip("earthkit.meteo")
-
 from earthkit.plots.thermodynamic import SkewT, Tephigram  # noqa: E402
 from earthkit.plots.thermodynamic.grid import single_line  # noqa: E402
 from earthkit.plots.thermodynamic.parcel import ParcelProfiles, level, shading_top  # noqa: E402

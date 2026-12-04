@@ -20,8 +20,6 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
-pytest.importorskip("earthkit.meteo")
-
 import earthkit.plots as ekp  # noqa: E402
 from earthkit.plots.thermodynamic import Hodograph  # noqa: E402
 from earthkit.plots.thermodynamic.hodograph import LAYER_COLORS, nice_ring_interval, split_layers  # noqa: E402

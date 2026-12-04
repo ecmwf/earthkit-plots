@@ -15,9 +15,7 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("earthkit.meteo")
-
-from earthkit.plots.thermodynamic.transforms import (  # noqa: E402
+from earthkit.plots.thermodynamic.transforms import (
     EmagramGeometry,
     SkewTGeometry,
     TephigramGeometry,
@@ -123,3 +121,24 @@ def test_matplotlib_transform(geometry):
     x, y = geometry.forward(T, P)
     np.testing.assert_allclose(out, np.column_stack([x, y]))
     np.testing.assert_allclose(tr.inverted().transform(out), pts, rtol=1e-10, atol=1e-9)
+
+
+def test_thermo_backend_checks_required_functions(monkeypatch):
+    import types
+
+    import earthkit.meteo.thermo as meteo_thermo
+
+    from earthkit.plots.thermodynamic import transforms
+
+    real = meteo_thermo.array
+    fake = types.SimpleNamespace(**{n: getattr(real, n) for n in transforms.REQUIRED_THERMO_FUNCTIONS})
+    del fake.dewpoint_from_mixing_ratio
+    monkeypatch.setattr(meteo_thermo, "array", fake)
+    transforms.thermo_backend.cache_clear()
+    try:
+        with pytest.raises(ImportError, match=r"dewpoint_from_mixing_ratio.*>=1\.4\.0"):
+            transforms.thermo_backend()
+    finally:
+        monkeypatch.undo()
+        transforms.thermo_backend.cache_clear()
+    assert transforms.thermo_backend() is real

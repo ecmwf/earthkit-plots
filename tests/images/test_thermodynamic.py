@@ -17,8 +17,6 @@ import pytest
 import earthkit.plots as ekp
 from earthkit.plots import schema
 
-pytest.importorskip("earthkit.meteo")
-
 # The sounding of the "Tephigram from list data" and "Skew-T from list data"
 # gallery examples
 
