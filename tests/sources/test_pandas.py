@@ -250,6 +250,18 @@ def test_datetime_base_and_step():
     assert dt["valid_time"] == datetime.datetime(2024, 1, 1, 6)
 
 
+def test_datetime_valid_and_step_no_base():
+    df = pd.DataFrame({
+        "valid_time": pd.to_datetime(["2024-01-01 06:00"] * 2),
+        "step": pd.to_timedelta(["6h", "6h"]),
+        "t2m": [280.0, 281.0],
+    })
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert dt["base_time"] == datetime.datetime(2024, 1, 1)
+    assert dt["lead_time"] == datetime.timedelta(hours=6)
+    assert dt["valid_time"] == datetime.datetime(2024, 1, 1, 6)
+
+
 def test_no_datetime():
     df = pd.DataFrame({"a": [1.0, 2.0]})
     assert get_source(df, context=PlotContext.CARTESIAN_1D).datetime() == {"base_time": None, "valid_time": None}

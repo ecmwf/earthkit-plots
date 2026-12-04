@@ -382,6 +382,10 @@ class PandasExtractor(NumpyExtractor):
         :data:`VALID_TIME_COLUMNS`, the base time from
         :data:`BASE_TIME_COLUMNS` and the lead time from :data:`LEAD_TIME_COLUMNS`.
         A DatetimeIndex with a single value is also used as the valid time.
+
+        When no base time column exists, the base time is the valid time minus
+        the lead time if known, otherwise the valid time (as for other
+        sources: an analysis or observation).
         """
 
         def _first(names):
@@ -424,5 +428,8 @@ class PandasExtractor(NumpyExtractor):
         elif base is not None and valid is not None:
             result["lead_time"] = valid - base
         if "base_time" not in result and "valid_time" in result:
-            result["base_time"] = result["valid_time"]
+            if lead is not None:
+                result["base_time"] = result["valid_time"] - lead
+            else:
+                result["base_time"] = result["valid_time"]
         return result
