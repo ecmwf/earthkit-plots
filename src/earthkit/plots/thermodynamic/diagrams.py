@@ -776,7 +776,7 @@ class ThermoDiagram(Subplot):
         """
         Draw the isobar of pressure ``p`` (hPa).
 
-        **kwargs are passed to :meth:`matplotlib.axes.Axes.plot`.
+        ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
         """
         return self._background_line("isobars", p, None, kwargs)
 
@@ -784,7 +784,7 @@ class ThermoDiagram(Subplot):
         """
         Draw the dry adiabat of potential temperature ``theta`` (°C).
 
-        **kwargs are passed to :meth:`matplotlib.axes.Axes.plot`.
+        ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
         """
         return self._background_line("dry_adiabats", theta, None, kwargs)
 
@@ -792,7 +792,7 @@ class ThermoDiagram(Subplot):
         """
         Draw the saturated (pseudo) adiabat of wet-bulb potential temperature ``theta_w`` (°C).
 
-        **kwargs are passed to :meth:`matplotlib.axes.Axes.plot`.
+        ``**kwargs`` are passed to :meth:`matplotlib.axes.Axes.plot`.
         """
         return self._background_line("saturated_adiabats", theta_w, None, kwargs)
 
