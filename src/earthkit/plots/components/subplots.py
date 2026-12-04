@@ -40,7 +40,7 @@ from earthkit.plots.utils import string_utils
 DEFAULT_SINGLE_SIZE = (7, 8)
 
 
-def _build_tick_formatter(format_spec: str):
+def build_tick_formatter(format_spec: str):
     """
     Return a matplotlib-compatible tick formatter callable for *format_spec*.
 
@@ -291,7 +291,7 @@ class Subplot:
             return
 
         mpl_axis = self.ax.xaxis if axis == "x" else self.ax.yaxis
-        mpl_axis.set_major_formatter(FuncFormatter(_build_tick_formatter(format_spec)))
+        mpl_axis.set_major_formatter(FuncFormatter(build_tick_formatter(format_spec)))
 
     @property
     def crs(self):

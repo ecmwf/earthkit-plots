@@ -279,7 +279,7 @@ def visible_ranges(geometry, extent, n=200):
     )
 
 
-def _family_values(family, lo, hi):
+def family_values(family, lo, hi):
     if family.values is not None:
         return [float(v) for v in family.values]
     interval = family.interval
@@ -302,19 +302,19 @@ def _pressure_samples(ranges, top=None):
 def _isobars(family, ranges):
     t = np.linspace(ranges.t[0], ranges.t[1], N_SAMPLES)
     p_max, p_min = ranges.p
-    return [(v, t, np.full_like(t, v)) for v in _family_values(family, p_min, p_max) if p_min <= v <= p_max]
+    return [(v, t, np.full_like(t, v)) for v in family_values(family, p_min, p_max) if p_min <= v <= p_max]
 
 
 def _isotherms(family, ranges):
     p = _pressure_samples(ranges, family.top_pressure)
-    return [(v, np.full_like(p, v), p) for v in _family_values(family, *ranges.t)]
+    return [(v, np.full_like(p, v), p) for v in family_values(family, *ranges.t)]
 
 
 def _dry_adiabats(family, ranges):
     thermo = thermo_backend()
     p = _pressure_samples(ranges, family.top_pressure)
     lines = []
-    for v in _family_values(family, *ranges.theta):
+    for v in family_values(family, *ranges.theta):
         t = thermo.temperature_from_potential_temperature(v + T_C2K, p * 100.0) - T_C2K
         lines.append((v, t, p))
     return lines
@@ -323,7 +323,7 @@ def _dry_adiabats(family, ranges):
 def _saturated_adiabats(family, ranges):
     thermo = thermo_backend()
     p = _pressure_samples(ranges, family.top_pressure)
-    values = _family_values(family, *ranges.theta_w)
+    values = family_values(family, *ranges.theta_w)
     if not values:
         return []
     # The pseudoadiabat through (theta_w, 1000 hPa) at saturation
@@ -345,7 +345,7 @@ def _mixing_ratios(family, ranges):
     thermo = thermo_backend()
     p = _pressure_samples(ranges, family.top_pressure)
     lines = []
-    for v in _family_values(family, *MIXING_RATIO_RANGE):
+    for v in family_values(family, *MIXING_RATIO_RANGE):
         t = thermo.dewpoint_from_mixing_ratio(v / 1000.0, p * 100.0) - T_C2K
         lines.append((v, t, p))
     return lines

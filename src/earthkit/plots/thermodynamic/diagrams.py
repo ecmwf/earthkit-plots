@@ -167,7 +167,7 @@ class ThermoDiagram(Subplot):
         """The pressures (hPa) of the isobars drawn, or None when there are none."""
         if self.thermo_grid is None or not self.thermo_grid.families["isobars"].enabled:
             return None
-        return [v for v in grid._family_values(self.thermo_grid.families["isobars"], *grid.ISOBAR_RANGE) if v > 0]
+        return [v for v in grid.family_values(self.thermo_grid.families["isobars"], *grid.ISOBAR_RANGE) if v > 0]
 
     def _pressure_tick_values(self):
         """
@@ -193,7 +193,7 @@ class ThermoDiagram(Subplot):
         family = self.thermo_grid.families["mixing_ratios"]
         if not family.enabled:
             return None
-        return grid._family_values(family, *grid.MIXING_RATIO_RANGE)
+        return grid.family_values(family, *grid.MIXING_RATIO_RANGE)
 
     def _axes_kwargs(self):
         return {**super()._axes_kwargs(), "axes_class": ThermoAxes, "geometry": self.geometry}
@@ -263,6 +263,7 @@ class ThermoDiagram(Subplot):
             self._grid_artists = self.thermo_grid.draw(self._ax, self.extent)
         # The side panels follow the extent and the isobars of the diagram
         for panel in self._side_panels:
+            # SidePanel is the diagram's companion and shares its internal helpers
             panel._setup()
 
     def set_extent(self, temperature_range=None, pressure_range=None):
@@ -341,7 +342,7 @@ class ThermoDiagram(Subplot):
                 data, column=column, p=p, kind=kind, units=units, p_units=p_units
             )
             return self.line(frame, x=column, y=p_name, x_units="celsius", y_units="hPa", **style)
-        if profiles._is_xarray(data) and p is None and units is None:
+        if profiles.is_xarray(data) and p is None and units is None:
             # Keep the xarray metadata (for titles and labels) by going
             # through the standard plotting pipeline.
             name = profiles.find_pressure_coord(data)

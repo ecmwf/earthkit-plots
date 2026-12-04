@@ -33,17 +33,17 @@ from earthkit.plots.thermodynamic.transforms import T_C2K, thermo_backend
 DEFAULT_PRESSURE_TICKS = (1000, 900, 800, 700, 600, 500, 400, 300, 200, 100, 70, 50, 30, 20, 10, 5, 2, 1)
 
 
-def _format_number(value):
+def format_number(value):
     return f"{value:g}"
 
 
 def _label(value, format_spec=None):
     """A tick label: the default number format, or *format_spec* (as for ``Subplot.format_x_ticks``)."""
     if format_spec is None:
-        return _format_number(value)
-    from earthkit.plots.components.subplots import _build_tick_formatter
+        return format_number(value)
+    from earthkit.plots.components.subplots import build_tick_formatter
 
-    return _build_tick_formatter(format_spec)(float(value), 0)
+    return build_tick_formatter(format_spec)(float(value), 0)
 
 
 def temperature_ticks(geometry, extent, interval=10.0, values=None, label_format=None):

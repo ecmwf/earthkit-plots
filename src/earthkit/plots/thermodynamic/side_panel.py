@@ -31,7 +31,7 @@ from matplotlib.ticker import FixedFormatter, FixedLocator, MaxNLocator, NullLoc
 from matplotlib.transforms import blended_transform_factory
 
 from earthkit.plots.thermodynamic import profiles
-from earthkit.plots.thermodynamic.ticks import _format_number
+from earthkit.plots.thermodynamic.ticks import format_number
 
 #: Default colour of the lines and bands of a side panel.
 PANEL_COLOR = "#0060ff"
@@ -124,11 +124,12 @@ class SidePanel:
 
         if self.pressure_labels:
             # The same pressures as on the left edge of the diagram
+            # SidePanel is the diagram's companion and shares its internal helpers
             values = np.asarray(self.diagram._pressure_tick_values(), dtype=float)
             y = self.pressure_to_y(values)
             inside = np.isfinite(y) & (y >= y0 - 1e-9) & (y <= y1 + 1e-9)
             ax.yaxis.set_major_locator(FixedLocator(y[inside]))
-            ax.yaxis.set_major_formatter(FixedFormatter([_format_number(v) for v in values[inside]]))
+            ax.yaxis.set_major_formatter(FixedFormatter([format_number(v) for v in values[inside]]))
         else:
             ax.yaxis.set_major_locator(NullLocator())
         ax.yaxis.set_minor_locator(NullLocator())
@@ -139,6 +140,7 @@ class SidePanel:
         grid = self.diagram.thermo_grid
         if self.isobars and grid is not None and grid.families["isobars"].enabled:
             family = grid.families["isobars"]
+            # SidePanel is the diagram's companion and shares its internal helpers
             values = np.asarray(self.diagram._isobar_values(), dtype=float)
             y = self.pressure_to_y(values)
             y = y[np.isfinite(y) & (y > y0) & (y < y1)]

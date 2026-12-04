@@ -95,7 +95,7 @@ def _parse_time(value):
     return timestamp.to_pydatetime()
 
 
-def _units_from_attrs(attrs: dict, name, single: bool = False) -> str | None:
+def units_from_attrs(attrs: dict, name, single: bool = False) -> str | None:
     """
     Units of the variable ``name`` from ``attrs["units"]``.
 
@@ -172,10 +172,10 @@ class PandasExtractor(NumpyExtractor):
             # multi-column frame a string is only the column's own if it differs
             column_attrs = frame[name].attrs
             own = self._is_single or column_attrs.get("units") != self.data.attrs.get("units")
-            units = _units_from_attrs(column_attrs, name, single=own)
+            units = units_from_attrs(column_attrs, name, single=own)
             if units is not None:
                 return units
-        return _units_from_attrs(self.data.attrs, name, single=self._is_single and name in frame.columns)
+        return units_from_attrs(self.data.attrs, name, single=self._is_single and name in frame.columns)
 
     def _resolve(self, spec, role: str):
         """
@@ -190,13 +190,13 @@ class PandasExtractor(NumpyExtractor):
             if spec in frame.columns:
                 return frame[spec].to_numpy(), spec, self._column_units(spec)
             if spec == frame.index.name:
-                return frame.index.to_numpy(), spec, _units_from_attrs(self.data.attrs, spec, single=False)
+                return frame.index.to_numpy(), spec, units_from_attrs(self.data.attrs, spec, single=False)
             raise ValueError(
                 f"Column {spec!r} given for '{role}' not found; available columns are {list(frame.columns)}"
             )
         if _is_series(spec):
             name = spec.name if spec.name is not None else ""
-            return spec.to_numpy(), name, _units_from_attrs(spec.attrs, spec.name, single=True)
+            return spec.to_numpy(), name, units_from_attrs(spec.attrs, spec.name, single=True)
         return np.atleast_1d(spec), "", None
 
     def _value_role(self, x, y, context: PlotContext) -> str:
@@ -231,7 +231,7 @@ class PandasExtractor(NumpyExtractor):
 
         index = self.data.index
         if index.name is not None or is_datetime64_any_dtype(index.dtype):
-            return index.to_numpy(), index.name or "", _units_from_attrs(self.data.attrs, index.name, single=False)
+            return index.to_numpy(), index.name or "", units_from_attrs(self.data.attrs, index.name, single=False)
         return None
 
     # ------------------------------------------------------------------
@@ -274,7 +274,7 @@ class PandasExtractor(NumpyExtractor):
                 resolved[value_role] = (
                     self.data.to_numpy(),
                     column,
-                    _units_from_attrs(self.data.attrs, column, single=True),
+                    units_from_attrs(self.data.attrs, column, single=True),
                 )
             else:
                 resolved[value_role] = self._resolve(column, value_role)

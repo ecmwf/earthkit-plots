@@ -19,6 +19,7 @@ import warnings
 
 import numpy as np
 
+from earthkit.plots.sources.extractors.pandas import units_from_attrs
 from earthkit.plots.thermodynamic.transforms import T_C2K, wind_backend
 
 #: Names of pressure coordinates recognised in xarray objects.
@@ -37,7 +38,7 @@ _TEMPERATURE_OFFSETS = {
 }
 
 
-def _is_xarray(data):
+def is_xarray(data):
     return hasattr(data, "dims") and hasattr(data, "coords")
 
 
@@ -48,17 +49,9 @@ def is_pandas(data):
     return _is_pandas(data)
 
 
-def _units_from_attrs(attrs, name, single=False):
-    from earthkit.plots.sources.extractors.pandas import _units_from_attrs as _from_attrs
-
-    return _from_attrs(attrs, name, single=single)
-
-
 def _pandas_units(data, name):
     """Units of the Series ``name`` from its ``attrs`` (a string, or a mapping from column names)."""
-    from earthkit.plots.sources.extractors.pandas import _units_from_attrs
-
-    return _units_from_attrs(data.attrs, name, single=True)
+    return units_from_attrs(data.attrs, name, single=True)
 
 
 #: Name of the pressure column added to a profile when the pressure is given as an array.
@@ -361,7 +354,7 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         )
         return frame[column].to_numpy(dtype=float), frame.index.to_numpy(dtype=float)
 
-    if _is_xarray(data):
+    if is_xarray(data):
         if p is None:
             name = find_pressure_coord(data)
             p_hpa = pressure_to_hpa(data.coords[name].values, pressure_units(data, name))
@@ -434,7 +427,7 @@ def extract_pair(a, b, *, names=("lower", "upper"), kw_a=None, kw_b=None, **kw):
 
 
 def _pressure_values(p, p_units):
-    if _is_xarray(p):
+    if is_xarray(p):
         return pressure_to_hpa(p.values, _units(p) or p_units)
     return pressure_to_hpa(p, p_units)
 
@@ -588,7 +581,7 @@ def pandas_wind(
 
     def _spec_units(spec):
         if isinstance(spec, str):
-            return _units_from_attrs(data.attrs, spec, single=single)
+            return units_from_attrs(data.attrs, spec, single=single)
         return _object_units(spec)
 
     if u is not None and v is not None:
