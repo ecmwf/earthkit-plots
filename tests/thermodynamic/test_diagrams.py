@@ -760,3 +760,71 @@ def test_valid_set_extent_updates_ranges(cls):
     d.set_extent(pressure_range=(800, 300))
     assert d.temperature_range == (-20.0, 30.0)
     assert d.pressure_range == (800.0, 300.0)
+
+
+def test_envelope_options_are_keyword_only():
+    with pytest.raises(TypeError):
+        Tephigram().envelope(T - 1.0, T + 1.0, P)
+
+
+# ----------------------------------------------------------------------
+# Tick format specs act on the physical tick values
+# ----------------------------------------------------------------------
+
+
+def _labels(d, axis):
+    d.figure.fig.canvas.draw()
+    mpl_axis = d.ax.yaxis if axis == "y" else d.ax.xaxis
+    return [t.get_text() for t in mpl_axis.get_ticklabels()]
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_format_y_ticks_before_and_after_axes(cls):
+    before = cls()
+    before.format_y_ticks(".1f")
+    after = cls()
+    after.ax
+    after.format_y_ticks(".1f")
+    default = _labels(cls(), "y")
+    expected = [f"{float(v):.1f}" for v in default]
+    assert "1000.0" in expected
+    assert _labels(before, "y") == expected
+    assert _labels(after, "y") == expected
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_format_y_ticks_survives_extent_and_grid(cls):
+    d = cls()
+    d.format_y_ticks(".1f")
+    d.ax
+    d.set_extent(pressure_range=(900, 300))
+    labels = _labels(d, "y")
+    assert labels and all(lbl.endswith(".0") or "." in lbl for lbl in labels)
+    d.grid(mixing_ratios=False)
+    labels = _labels(d, "y")
+    assert labels and all("." in lbl for lbl in labels)
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_format_x_ticks(cls):
+    default_d = cls()
+    default = [lbl for lbl in _labels(default_d, "x") if lbl]
+    d = cls()
+    d.format_x_ticks(".2f")
+    labels = [lbl for lbl in _labels(d, "x") if lbl]
+    assert labels == [f"{float(v):.2f}" for v in default]
+
+
+def test_format_x_ticks_temperature_axis():
+    d = Tephigram(x_axis="temperature")
+    d.format_x_ticks(".1f")
+    labels = [lbl for lbl in _labels(d, "x") if lbl]
+    assert labels and all(lbl.endswith(".0") for lbl in labels)
+    assert "0.0" in labels or "10.0" in labels
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_default_tick_labels_without_format(cls):
+    d = cls()
+    assert "1000" in _labels(d, "y")
+    assert not any("." in lbl for lbl in _labels(d, "y"))

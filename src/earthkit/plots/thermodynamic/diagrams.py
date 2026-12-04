@@ -51,6 +51,13 @@ class ThermoDiagram(Subplot):
     methods map them onto the diagram's coordinate system, which is defined by
     the subclasses (:class:`Tephigram`, :class:`SkewT`, :class:`Emagram`).
 
+    .. note::
+        The ``units`` argument of the plotting methods (:meth:`temperature`,
+        :meth:`dewpoint`, :meth:`envelope`, :meth:`wind`) gives the units of
+        the *input data*, because the diagram always plots in °C and hPa.
+        Unlike ``units`` in :class:`~earthkit.plots.components.subplots.Subplot`
+        methods, it is not a conversion target.
+
     Parameters
     ----------
     temperature_range : tuple of float, optional
@@ -185,16 +192,23 @@ class ThermoDiagram(Subplot):
             return None
         return grid._family_values(family, *grid.MIXING_RATIO_RANGE)
 
+    def _axes_kwargs(self):
+        return {**super()._axes_kwargs(), "axes_class": ThermoAxes, "geometry": self.geometry}
+
     @property
     def ax(self):
         """The underlying :class:`~earthkit.plots.thermodynamic.axes.ThermoAxes`."""
         if self._ax is None:
-            subspec = self.figure.gridspec[self.row, self.column]
-            self._ax = self.figure.fig.add_subplot(
-                subspec, axes_class=ThermoAxes, geometry=self.geometry, **self._ax_kwargs
-            )
+            super().ax  # creates the axes
             self._setup_axes()
         return self._ax
+
+    def _apply_tick_formatter(self, axis):
+        # The tick labels are the physical values (temperature, mixing ratio,
+        # pressure) rather than the diagram coordinates of the axes, so the
+        # format specs are applied when the ticks are set
+        if self._ax is not None:
+            self._apply_ticks()
 
     def _pre_render(self):
         # Draw the diagram (its background lines and axes) even if no data
@@ -222,7 +236,14 @@ class ThermoDiagram(Subplot):
             # bottom edge goes back to temperature
             self._xtick_labelcolor = ax.xaxis.get_major_ticks()[0].label1.get_color()
         mixing_ratios = self._mixing_ratio_ticks()
-        apply_ticks(ax, self.extent, mixing_ratio_values=mixing_ratios, pressure_values=self._pressure_tick_values())
+        apply_ticks(
+            ax,
+            self.extent,
+            mixing_ratio_values=mixing_ratios,
+            pressure_values=self._pressure_tick_values(),
+            x_format=self._x_tick_format_spec,
+            y_format=self._y_tick_format_spec,
+        )
         # Saturation mixing ratios are conventionally labelled without an axis
         # label, in the colour of their lines
         ax.set_xlabel("Temperature (°C)" if mixing_ratios is None else "")
@@ -318,8 +339,9 @@ class ThermoDiagram(Subplot):
             For pandas objects it may be the name of a column, and defaults to
             the index when it is named.
         units : str, optional
-            Units of ``data`` when it is a plain array (default °C) or has no
-            ``units`` attribute, e.g. ``"K"``.
+            Units of the input ``data`` when it is a plain array (default °C)
+            or has no ``units`` attribute, e.g. ``"K"``. Not a conversion
+            target: the diagram always plots in °C.
         p_units : str, optional
             Units of ``p`` when it is a plain array or has no units attribute.
             Default ``"hPa"``.
@@ -364,8 +386,9 @@ class ThermoDiagram(Subplot):
         p : xarray.DataArray or array-like, optional
             Pressure of the profile, required for plain arrays.
         units : str, optional
-            Units of ``data`` or ``temperature`` when they are plain arrays
-            (default °C) or have no ``units`` attribute.
+            Units of the input ``data`` or ``temperature`` when they are plain
+            arrays (default °C) or have no ``units`` attribute. Not a
+            conversion target: the diagram always plots in °C.
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         specific_humidity : xarray.DataArray or array-like, optional
@@ -403,7 +426,7 @@ class ThermoDiagram(Subplot):
             raise ValueError("Provide the dewpoint, specific_humidity, or relative_humidity and temperature")
         return self.line(x=td, y=p_hpa, **{**defaults, **kwargs})
 
-    def envelope(self, lower, upper, p=None, units=None, p_units="hPa", alpha=0.4, column=None, **kwargs):
+    def envelope(self, lower, upper, *, p=None, units=None, p_units="hPa", alpha=0.4, column=None, **kwargs):
         """
         Shade the band between two temperature (or dewpoint) profiles.
 
@@ -419,8 +442,9 @@ class ThermoDiagram(Subplot):
         p : xarray.DataArray or array-like, optional
             Pressure of the profiles, required when they are plain arrays.
         units : str, optional
-            Units of the profiles when they are plain arrays (default °C) or have
-            no ``units`` attribute, e.g. ``"K"``.
+            Units of the input profiles when they are plain arrays (default °C)
+            or have no ``units`` attribute, e.g. ``"K"``. Not a conversion
+            target: the diagram always plots in °C.
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         alpha : float, optional
@@ -480,7 +504,7 @@ class ThermoDiagram(Subplot):
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         units : {"m/s", "knots"}, optional
-            Units of the wind. Default ``"m/s"``.
+            Units of the input wind (not a conversion target). Default ``"m/s"``.
         knots : bool, optional
             Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
             Default ``True``.

@@ -37,7 +37,16 @@ def _format_number(value):
     return f"{value:g}"
 
 
-def temperature_ticks(geometry, extent, interval=10.0, values=None):
+def _label(value, format_spec=None):
+    """A tick label: the default number format, or *format_spec* (as for ``Subplot.format_x_ticks``)."""
+    if format_spec is None:
+        return _format_number(value)
+    from earthkit.plots.components.subplots import _build_tick_formatter
+
+    return _build_tick_formatter(format_spec)(float(value), 0)
+
+
+def temperature_ticks(geometry, extent, interval=10.0, values=None, label_format=None):
     """
     Positions (diagram x) and labels of the temperature ticks on the bottom edge.
 
@@ -62,10 +71,10 @@ def temperature_ticks(geometry, extent, interval=10.0, values=None):
     values = np.asarray(values, dtype=float)
     positions = geometry.isotherm_x(values, y0)
     inside = (positions >= x0 - 1e-9) & (positions <= x1 + 1e-9)
-    return positions[inside], [_format_number(v) for v in values[inside]]
+    return positions[inside], [_label(v, label_format) for v in values[inside]]
 
 
-def mixing_ratio_ticks(geometry, extent, values):
+def mixing_ratio_ticks(geometry, extent, values, label_format=None):
     """
     Positions (diagram x) and labels of the saturation mixing ratio ticks on the bottom edge.
 
@@ -103,11 +112,11 @@ def mixing_ratio_ticks(geometry, extent, values):
         xc = float(x[k] + frac * (x[k + 1] - x[k]))
         if x0 - 1e-9 <= xc <= x1 + 1e-9:
             positions.append(xc)
-            labels.append(_format_number(w))
+            labels.append(_label(w, label_format))
     return np.asarray(positions), labels
 
 
-def pressure_ticks(geometry, extent, values=DEFAULT_PRESSURE_TICKS):
+def pressure_ticks(geometry, extent, values=DEFAULT_PRESSURE_TICKS, label_format=None):
     """
     Positions (diagram y) and labels of the pressure ticks on the left edge.
 
@@ -124,7 +133,7 @@ def pressure_ticks(geometry, extent, values=DEFAULT_PRESSURE_TICKS):
     values = np.asarray(values, dtype=float)
     positions = np.asarray(geometry.isobar_y(values, x0), dtype=float)
     inside = np.isfinite(positions) & (positions >= min(y0, y1) - 1e-9) & (positions <= max(y0, y1) + 1e-9)
-    return positions[inside], [_format_number(v) for v in values[inside]]
+    return positions[inside], [_label(v, label_format) for v in values[inside]]
 
 
 def apply_ticks(
@@ -134,22 +143,32 @@ def apply_ticks(
     temperature_values=None,
     pressure_values=None,
     mixing_ratio_values=None,
+    x_format=None,
+    y_format=None,
 ):
     """
     Set the bottom and left ticks of a :class:`ThermoAxes`.
 
     The bottom edge is labelled with temperature, or with saturation mixing
     ratio when ``mixing_ratio_values`` is given.
+
+    ``x_format`` and ``y_format`` are optional format specs of the bottom
+    (temperature or mixing ratio) and left (pressure) labels, with the syntax
+    of :meth:`Subplot.format_x_ticks`; they apply to the physical values.
     """
     geometry = ax.geometry
     if mixing_ratio_values is not None:
-        xpos, xlabels = mixing_ratio_ticks(geometry, extent, mixing_ratio_values)
+        xpos, xlabels = mixing_ratio_ticks(geometry, extent, mixing_ratio_values, label_format=x_format)
     else:
-        xpos, xlabels = temperature_ticks(geometry, extent, interval=temperature_interval, values=temperature_values)
+        xpos, xlabels = temperature_ticks(
+            geometry, extent, interval=temperature_interval, values=temperature_values, label_format=x_format
+        )
     ax.xaxis.set_major_locator(FixedLocator(xpos))
     ax.xaxis.set_major_formatter(FixedFormatter(xlabels))
 
-    kwargs = {} if pressure_values is None else {"values": pressure_values}
+    kwargs = {"label_format": y_format}
+    if pressure_values is not None:
+        kwargs["values"] = pressure_values
     ypos, ylabels = pressure_ticks(geometry, extent, **kwargs)
     ax.yaxis.set_major_locator(FixedLocator(ypos))
     ax.yaxis.set_major_formatter(FixedFormatter(ylabels))

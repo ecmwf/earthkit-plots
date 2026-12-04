@@ -145,3 +145,8 @@ def test_diagram_wind_on_diagram_by_default():
     d = SkewT()
     barbs = d.wind(np.ones(P.shape), np.ones(P.shape), p=P)
     assert barbs.axes is d.ax and d._side_panels == []
+
+
+def test_envelope_options_are_keyword_only():
+    with pytest.raises(TypeError):
+        SkewT().side_panel().envelope(DDEP - 1, DDEP + 1, P)

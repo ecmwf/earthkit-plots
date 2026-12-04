@@ -451,12 +451,20 @@ class Subplot:
         """The underlying :class:`matplotlib.figure.Figure` object."""
         return self.figure.fig
 
+    def _axes_kwargs(self):
+        """
+        Keyword arguments passed to ``add_subplot`` when the axes are created.
+
+        Subclasses may extend this, e.g. to set ``axes_class``.
+        """
+        return dict(self._ax_kwargs)
+
     @property
     def ax(self):
         """The underlying :class:`matplotlib.axes.Axes` object."""
         if self._ax is None:
             subspec = self.figure.gridspec[self.row, self.column]
-            self._ax = self.figure.fig.add_subplot(subspec, **self._ax_kwargs)
+            self._ax = self.figure.fig.add_subplot(subspec, **self._axes_kwargs())
             if self._x_tick_format_spec is not None:
                 self._apply_tick_formatter("x")
             if self._y_tick_format_spec is not None:

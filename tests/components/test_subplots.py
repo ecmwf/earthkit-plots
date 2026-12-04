@@ -63,3 +63,22 @@ def test_resolve_style_method_auto_without_match(monkeypatch):
     method, style_arg = subplot._resolve_style_method("source", "auto", None)
     assert method == subplot.pcolormesh
     assert style_arg == "auto"
+
+
+def test_axes_kwargs_hook_used_for_axes_creation():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib.axes import Axes
+
+    class _MyAxes(Axes):
+        name = "my_test_axes"
+
+    class _Custom(subplots.Subplot):
+        def _axes_kwargs(self):
+            return {**super()._axes_kwargs(), "axes_class": _MyAxes}
+
+    plain = subplots.Subplot(facecolor="red")
+    assert plain._axes_kwargs() == {"facecolor": "red"}
+    assert plain.ax.get_facecolor()[0] == 1.0
+    assert isinstance(_Custom().ax, _MyAxes)

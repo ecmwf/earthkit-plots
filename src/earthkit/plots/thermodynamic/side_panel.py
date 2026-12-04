@@ -174,7 +174,7 @@ class SidePanel:
         (line,) = self.ax.plot(values, self.pressure_to_y(p_hpa), **style)
         return line
 
-    def envelope(self, lower, upper, p=None, p_units="hPa", alpha=0.4, **kwargs):
+    def envelope(self, lower, upper, *, p=None, p_units="hPa", alpha=0.4, **kwargs):
         """
         Shade the band between two profiles, e.g. the spread of an ensemble.
 
@@ -231,7 +231,7 @@ class SidePanel:
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         units : {"m/s", "knots"}, optional
-            Units of the wind. Default ``"m/s"``.
+            Units of the input wind (not a conversion target). Default ``"m/s"``.
         knots : bool, optional
             Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
             Default ``True``.

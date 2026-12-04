@@ -399,7 +399,7 @@ class Hodograph(Subplot):
             ``speed`` and ``direction`` the DataFrame may also be given as the
             first positional argument.
         units : {"m/s", "knots"}, optional
-            Units of the wind. Default ``"m/s"``. They are converted to the
+            Units of the input wind. Default ``"m/s"``. They are converted to the
             units of the hodograph.
         bins : sequence of float, optional
             Pressure boundaries (hPa, from the bottom up) splitting the profile
