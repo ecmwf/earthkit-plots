@@ -407,6 +407,8 @@ class Hodograph(Subplot):
             Pressure boundaries (hPa, from the bottom up) splitting the profile
             into layers of different colours, e.g. ``[1050, 700, 500, 300]``.
             The wind is interpolated at the boundaries so the layers join up.
+            The rings fit the drawn layers, not the whole profile. A layer
+            with a single level is shown as a marker.
         colors : sequence of colours, optional
             Colour of each layer. Default: :data:`LAYER_COLORS`.
         labels : sequence of str, optional
@@ -441,36 +443,47 @@ class Hodograph(Subplot):
             raise TypeError("data must be a pandas DataFrame, with the wind components given as column names")
         frame = self._wind_frame(data, u, v, p, speed, direction, p_units, units)
 
-        if len(frame):
-            self._data_max = max(self._data_max, float(np.hypot(frame["u"], frame["v"]).max()))
+        layers = None
+        if bins is not None:
+            n = len(bins) - 1
+            if colors is None:
+                colors = [LAYER_COLORS[k % len(LAYER_COLORS)] for k in range(n)]
+            if len(colors) != n:
+                raise ValueError(f"{n} layers need {n} colors, got {len(colors)}")
+            if labels is None:
+                labels = [f"{_format_number(b)}–{_format_number(t)}" for b, t in zip(bins[:-1], bins[1:])]
+            if len(labels) != n:
+                raise ValueError(f"{n} layers need {n} labels, got {len(labels)}")
+            p_hpa = frame.index.to_numpy(dtype=float)
+            layers = split_layers(frame["u"].to_numpy(dtype=float), frame["v"].to_numpy(dtype=float), p_hpa, bins)
+            # the rings fit what is drawn: the layers, not the whole profile
+            speeds = [np.hypot(lu, lv).max() for lu, lv, _, _ in layers if len(lu)]
+            drawn_max = float(max(speeds)) if speeds else 0.0
+        else:
+            drawn_max = float(np.hypot(frame["u"], frame["v"]).max()) if len(frame) else 0.0
+        self._data_max = max(self._data_max, drawn_max)
         if self._ax is None:
             self.ax  # creates the axes, sized to the data
         elif self._max_speed is None:
             self._setup_axes()  # the rings follow the data
 
         style = {"linewidth": 2.5, "zorder": 2, **kwargs}
-        if bins is None:
+        if layers is None:
             style.setdefault("color", LINE_COLOR)
             return self._line(frame, **style)
 
-        n = len(bins) - 1
-        if colors is None:
-            colors = [LAYER_COLORS[k % len(LAYER_COLORS)] for k in range(n)]
-        if len(colors) != n:
-            raise ValueError(f"{n} layers need {n} colors, got {len(colors)}")
-        if labels is None:
-            labels = [f"{_format_number(b)}–{_format_number(t)}" for b, t in zip(bins[:-1], bins[1:])]
-        if len(labels) != n:
-            raise ValueError(f"{n} layers need {n} labels, got {len(labels)}")
-
-        p_hpa = frame.index.to_numpy(dtype=float)
-        layers = split_layers(frame["u"].to_numpy(dtype=float), frame["v"].to_numpy(dtype=float), p_hpa, bins)
         lines = []
         for (lu, lv, lp, idx), color, label in zip(layers, colors, labels):
             if len(lu) < 1:
                 continue
             layer = _layer_frame(frame, lu, lv, lp, idx)
-            lines += self._line(layer, **{**style, "color": color, "label": label})
+            layer_style = {**style, "color": color, "label": label}
+            if len(lu) == 1:
+                # a single level makes no line: show it as a marker
+                layer_style.setdefault("marker", "o")
+                layer_style["linestyle"] = "none"
+                layer_style.setdefault("markersize", 2 * float(style["linewidth"]))
+            lines += self._line(layer, **layer_style)
         return lines
 
     def _line(self, frame, **style):

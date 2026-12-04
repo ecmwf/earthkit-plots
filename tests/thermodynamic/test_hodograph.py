@@ -176,6 +176,53 @@ def test_empty_layers_skipped():
     assert len(lines) == 2
 
 
+JET_P = [1000.0, 700.0, 500.0, 300.0, 200.0]
+JET_U = [5.0, 8.0, 10.0, 12.0, 60.0]
+JET_V = [0.0] * 5
+
+
+def test_rings_fit_the_drawn_layers():
+    # the jet at 200 hPa is above the top bin: it is not drawn, nor fitted
+    hodo = Hodograph()
+    hodo.wind(JET_U, JET_V, p=JET_P, bins=[1050, 700, 500, 300])
+    assert 12 <= hodo.max_speed < 60
+    assert max(hodo.rings) < 60
+
+
+def test_rings_fit_the_whole_profile_without_bins():
+    hodo = Hodograph()
+    hodo.wind(JET_U, JET_V, p=JET_P)
+    assert hodo.max_speed >= 60
+
+
+def test_rings_include_interpolated_boundary_points():
+    hodo = Hodograph()
+    # the wind at 400 hPa is interpolated between 10 at 500 and 12 at 300
+    hodo.wind(JET_U, JET_V, p=[1000.0, 700.0, 500.0, 300.0, 200.0], bins=[1050, 700, 400])
+    assert 10 <= hodo.max_speed < 60
+
+
+def test_single_level_layer_is_a_marker():
+    hodo = Hodograph()
+    # only the 1000 hPa level is in the first layer, and the profile ends there
+    lines = hodo.wind(U, V, p=P, bins=[1050, 1000, 500])
+    assert len(lines) == 2
+    single, other = lines
+    assert single.get_marker() == "o" and single.get_linestyle() == "None"
+    assert single.get_color() == LAYER_COLORS[0]
+    assert other.get_marker() in ("None", None, "")
+    legend = hodo.legend()
+    assert [t.get_text() for t in legend.get_texts()] == ["1050–1000", "1000–500"]
+    assert single.get_label() in [t.get_text() for t in legend.get_texts()]
+
+
+def test_zero_level_layer_has_no_artist_or_legend_entry():
+    hodo = Hodograph()
+    lines = hodo.wind(U, V, p=P, bins=[1050, 700, 100, 50])
+    assert [line.get_label() for line in lines] == ["1050–700", "700–100"]
+    assert [t.get_text() for t in hodo.legend().get_texts()] == ["1050–700", "700–100"]
+
+
 @pytest.fixture
 def station():
     """A sounding like the output of earthkit-data's BUFR to_pandas()."""
