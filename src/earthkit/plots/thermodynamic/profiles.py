@@ -48,6 +48,12 @@ def is_pandas(data):
     return _is_pandas(data)
 
 
+def _units_from_attrs(attrs, name, single=False):
+    from earthkit.plots.sources.extractors.pandas import _units_from_attrs as _from_attrs
+
+    return _from_attrs(attrs, name, single=single)
+
+
 def _pandas_units(data, name):
     """Units of the Series ``name`` from its ``attrs`` (a string, or a mapping from column names)."""
     from earthkit.plots.sources.extractors.pandas import _units_from_attrs
@@ -360,9 +366,59 @@ def dewpoint_from_relative_humidity(t, r):
 KNOTS_PER_MS = 3600.0 / 1852.0
 
 
+_MS_ALIASES = {
+    "m/s", "ms-1", "ms**-1", "ms^-1", "m.s-1", "m.s**-1", "m.s^-1", "m/sec",
+    "meter/second", "meters/second", "metre/second", "metres/second",
+}  # fmt: skip
+_KNOTS_ALIASES = {"knots", "knot", "kt", "kts", "kn"}
+
+
+def normalise_wind_units(units):
+    """
+    The canonical spelling (``"m/s"`` or ``"knots"``) of wind units.
+
+    Common spellings (``"m s-1"``, ``"m s**-1"``, ``"kt"``, ...) are accepted.
+    """
+    key = str(units).replace(" ", "").lower()
+    if key in _MS_ALIASES:
+        return "m/s"
+    if key in _KNOTS_ALIASES:
+        return "knots"
+    raise ValueError(
+        f"Unsupported wind units {units!r}; expected 'm/s' (also 'm s-1', 'm s**-1', 'm s^-1', ...) "
+        "or 'knots' (also 'kt', 'kts', 'kn'). Pass units=... to override the units found in the data."
+    )
+
+
+def _wind_units(*found, units=None):
+    """
+    Units of the input wind: ``units`` if given, else the metadata ``found``, else m/s.
+
+    ``found`` holds the units of the wind inputs (``None`` or empty when unknown).
+    They must agree once normalised.
+    """
+    if units:
+        return normalise_wind_units(units)
+    normalised = {normalise_wind_units(u) for u in found if u}
+    if len(normalised) > 1:
+        raise ValueError(
+            f"The wind components have different units ({', '.join(str(u) for u in found if u)}); "
+            "pass units=... to say which units to use"
+        )
+    return normalised.pop() if normalised else "m/s"
+
+
+def _object_units(obj):
+    """Units of a wind input (xarray or pandas object, or plain values) from its metadata, or None."""
+    if obj is None or isinstance(obj, str):
+        return None
+    if is_pandas(obj):
+        return _pandas_units(obj, getattr(obj, "name", None)) or None
+    return _units(obj) or None
+
+
 def _convert_wind(u, v, units, knots):
-    if units not in ("m/s", "knots"):
-        raise ValueError(f"units must be 'm/s' or 'knots', got {units!r}")
+    units = normalise_wind_units(units)
     if knots and units == "m/s":
         return u * KNOTS_PER_MS, v * KNOTS_PER_MS
     if not knots and units == "knots":
@@ -370,7 +426,7 @@ def _convert_wind(u, v, units, knots):
     return u, v
 
 
-def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units="m/s", knots=False):
+def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units=None, knots=False):
     """
     Prepare a wind profile from the columns of a DataFrame.
 
@@ -390,8 +446,10 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
         index of ``data`` when it is named.
     p_units : str
         Units of the pressure when ``attrs["units"]`` does not give them. Default hPa.
-    units : {"m/s", "knots"}
-        Units of the wind. Default ``"m/s"``.
+    units : {"m/s", "knots"}, optional
+        Units of the input wind (not a conversion target): 'm/s' or 'knots' (common
+        spellings such as 'm s-1' and 'kt' are accepted). Default: read from the
+        data's metadata, else m/s.
     knots : bool
         Return the components in knots rather than m/s.
 
@@ -429,9 +487,18 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
             raise ValueError(f"{role} has {values.size} values but the profile has {len(frame)}")
         return values
 
+    single = len(data.columns) == 1 if hasattr(data, "columns") else True
+
+    def _spec_units(spec):
+        if isinstance(spec, str):
+            return _units_from_attrs(data.attrs, spec, single=single)
+        return _object_units(spec)
+
     if u is not None and v is not None:
+        units = _wind_units(_spec_units(u), _spec_units(v), units=units)
         u_values, v_values = _values(u, "u"), _values(v, "v")
     elif speed is not None and direction is not None:
+        units = _wind_units(_spec_units(speed), units=units)
         wind = wind_backend()
 
         u_values, v_values = wind.polar_to_xy(_values(speed, "speed"), _values(direction, "direction"))
@@ -449,7 +516,7 @@ def pandas_wind(data, u=None, v=None, p=None, speed=None, direction=None, p_unit
     return frame
 
 
-def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units="m/s", knots=True):
+def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units=None, knots=True):
     """
     Extract a wind profile as ``(u, v, p)`` arrays for :meth:`matplotlib.axes.Axes.barbs`.
 
@@ -464,8 +531,10 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         wind blows from), used instead of ``u`` and ``v``.
     p_units : str
         Units of ``p`` when it is a plain array. Default hPa.
-    units : {"m/s", "knots"}
-        Units of the wind. Default ``"m/s"``.
+    units : {"m/s", "knots"}, optional
+        Units of the input wind (not a conversion target): 'm/s' or 'knots' (common
+        spellings such as 'm s-1' and 'kt' are accepted). Default: read from the
+        data's metadata, else m/s.
     knots : bool
         Return the components in knots (as usual for barbs) rather than m/s.
 
@@ -475,9 +544,11 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         The components and the pressure (hPa), ordered from the bottom up.
     """
     if u is not None and v is not None:
+        units = _wind_units(_object_units(u), _object_units(v), units=units)
         u, p_hpa = extract(u, p=p, kind="raw", p_units=p_units)
         v, p_v = extract(v, p=p, kind="raw", p_units=p_units)
     elif speed is not None and direction is not None:
+        units = _wind_units(_object_units(speed), units=units)
         wind = wind_backend()
 
         speed, p_hpa = extract(speed, p=p, kind="raw", p_units=p_units)

@@ -508,7 +508,7 @@ class ThermoDiagram(Subplot):
         speed=None,
         direction=None,
         p_units="hPa",
-        units="m/s",
+        units=None,
         knots=True,
         position=0.95,
         every=1,
@@ -533,7 +533,9 @@ class ThermoDiagram(Subplot):
         p_units : str, optional
             Units of ``p`` when it is a plain array. Default ``"hPa"``.
         units : {"m/s", "knots"}, optional
-            Units of the input wind (not a conversion target). Default ``"m/s"``.
+            Units of the input wind (not a conversion target): 'm/s' or 'knots'
+            (common spellings such as 'm s-1' and 'kt' are accepted). Default:
+            read from the data's metadata, else m/s.
         knots : bool, optional
             Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
             Default ``True``.

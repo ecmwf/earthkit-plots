@@ -933,3 +933,78 @@ def test_grid_existing_usages_still_work():
     assert d.thermo_grid is not None
     assert Tephigram(grid={"isobars": False}).thermo_grid is not None
     assert Tephigram(grid=False).thermo_grid is None
+
+
+# ---- wind units from metadata ------------------------------------------------
+
+KT = 3600.0 / 1852.0
+
+
+def _wind_da(values, units=None, name="u"):
+    xr = pytest.importorskip("xarray")
+    attrs = {} if units is None else {"units": units}
+    return xr.DataArray(values, dims="level", coords={"level": P}, name=name, attrs=attrs)
+
+
+def test_wind_knots_metadata_not_converted():
+    u = np.array([5.0, 10.0, 20.0, 30.0, 40.0, 30.0, 20.0])
+    v = u / 2
+    kt = SkewT().wind(_wind_da(u, "kt"), _wind_da(v, "kt", "v"), p=P)
+    ms = SkewT().wind(_wind_da(u / KT, "m/s"), _wind_da(v / KT, "m/s", "v"), p=P)
+    np.testing.assert_allclose(kt.u, u)
+    np.testing.assert_allclose(kt.v, v)
+    np.testing.assert_allclose(kt.u, ms.u)
+
+
+@pytest.mark.parametrize("spelling", ["m s-1", "m s**-1", "m s^-1", "m/s", "M/S"])
+def test_wind_ms_metadata_spellings(spelling):
+    u = np.full(P.shape, 10.0)
+    barbs = SkewT().wind(_wind_da(u, spelling), _wind_da(u, spelling, "v"), p=P)
+    np.testing.assert_allclose(barbs.u, 10.0 * KT)
+
+
+def test_wind_explicit_units_override_metadata():
+    u = np.full(P.shape, 10.0)
+    barbs = SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "kt", "v"), p=P, units="m/s")
+    np.testing.assert_allclose(barbs.u, 10.0 * KT)
+
+
+def test_wind_one_component_with_units():
+    u = np.full(P.shape, 10.0)
+    barbs = SkewT().wind(_wind_da(u, "kt"), _wind_da(u, None, "v"), p=P)
+    np.testing.assert_allclose(barbs.u, 10.0)
+
+
+def test_wind_mismatched_metadata_raises():
+    u = np.full(P.shape, 10.0)
+    with pytest.raises(ValueError, match="different units"):
+        SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "m/s", "v"), p=P)
+
+
+def test_wind_unknown_units_raises():
+    u = np.full(P.shape, 10.0)
+    with pytest.raises(ValueError, match="Unsupported wind units 'furlongs'.*units=") as exc:
+        SkewT().wind(u, u, p=P, units="furlongs")
+    assert "knots" in str(exc.value)
+    with pytest.raises(ValueError, match="Unsupported wind units"):
+        SkewT().wind(_wind_da(u, "mph"), _wind_da(u, "mph", "v"), p=P)
+
+
+def test_wind_plain_arrays_default_ms():
+    u = np.full(P.shape, 10.0)
+    np.testing.assert_allclose(SkewT().wind(u, u, p=P).u, 10.0 * KT)
+    np.testing.assert_allclose(SkewT().wind(u, u, p=P, units="kts").u, 10.0)
+
+
+def test_wind_speed_direction_units_from_speed_only():
+    speed = _wind_da(np.full(P.shape, 10.0), "kt", "speed")
+    direction = _wind_da(np.full(P.shape, 270.0), "degree", "direction")
+    barbs = SkewT().wind(speed=speed, direction=direction, p=P)
+    np.testing.assert_allclose(barbs.u, 10.0)
+
+
+def test_wind_panel_reads_metadata():
+    u = np.full(P.shape, 10.0)
+    d = SkewT()
+    barbs = d.wind(_wind_da(u, "kt"), _wind_da(u, "kt", "v"), p=P, panel=True)
+    np.testing.assert_allclose(barbs.u, 10.0)

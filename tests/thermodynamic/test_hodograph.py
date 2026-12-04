@@ -285,3 +285,43 @@ def test_background_not_clipped():
     hodo.ax  # draws the background
     lines = [a for a in hodo._grid_artists if isinstance(a, matplotlib.lines.Line2D)]
     assert len(lines) == 9 and not any(line.get_clip_on() for line in lines)
+
+
+def _da(values, units, name):
+    xr = pytest.importorskip("xarray")
+    return xr.DataArray(values, dims="level", coords={"level": P}, name=name, attrs={"units": units})
+
+
+KT = 3600.0 / 1852.0
+
+
+def test_hodograph_knots_metadata_in_ms_hodograph():
+    (line,) = Hodograph().wind(_da(U, "kt", "u"), _da(V, "kt", "v"), p=P)
+    np.testing.assert_allclose(line.get_xdata(), U / KT)
+    np.testing.assert_allclose(line.get_ydata(), V / KT)
+
+
+def test_hodograph_knots_metadata_in_knots_hodograph():
+    hodo = Hodograph(units="knots")
+    (line,) = hodo.wind(_da(U, "kt", "u"), _da(V, "kt", "v"), p=P)
+    np.testing.assert_allclose(line.get_xdata(), U)
+    # ms data are converted
+    (line,) = Hodograph(units="knots").wind(_da(U, "m s-1", "u"), _da(V, "m s-1", "v"), p=P)
+    np.testing.assert_allclose(line.get_xdata(), U * KT)
+
+
+def test_hodograph_explicit_units_override_metadata():
+    (line,) = Hodograph().wind(_da(U, "kt", "u"), _da(V, "kt", "v"), p=P, units="m/s")
+    np.testing.assert_allclose(line.get_xdata(), U)
+
+
+def test_hodograph_pandas_attrs_units():
+    df = pd.DataFrame({"u": U, "v": V, "pressure": P})
+    df.attrs["units"] = {"u": "kt", "v": "kt"}
+    (line,) = Hodograph().wind(data=df, u="u", v="v", p="pressure")
+    np.testing.assert_allclose(line.get_xdata(), U / KT)
+
+
+def test_hodograph_mismatched_units_raises():
+    with pytest.raises(ValueError, match="different units"):
+        Hodograph().wind(_da(U, "kt", "u"), _da(V, "m/s", "v"), p=P)

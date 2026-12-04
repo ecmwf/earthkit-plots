@@ -199,3 +199,43 @@ def test_xarray_other_unitless_coordinates_are_hpa(name):
         warnings.simplefilter("error")
         _, p = extract(da)
     assert list(p) == [1000.0, 850.0, 500.0]
+
+
+def _wind_frame(units):
+    df = pd.DataFrame({"u": [5.0, 10.0, 20.0], "v": [1.0, 2.0, 3.0], "pressure": [1000.0, 850.0, 500.0]})
+    if units is not None:
+        df.attrs["units"] = units
+    return df
+
+
+def test_pandas_wind_units_from_attrs_dict():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    out = pandas_wind(_wind_frame({"u": "kt", "v": "kt"}), u="u", v="v", p="pressure", knots=True)
+    np.testing.assert_allclose(out["u"], [5.0, 10.0, 20.0])
+    out = pandas_wind(_wind_frame({"u": "m s-1", "v": "m s-1"}), u="u", v="v", p="pressure", knots=True)
+    np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
+    # explicit units win
+    out = pandas_wind(_wind_frame({"u": "kt", "v": "kt"}), u="u", v="v", p="pressure", knots=True, units="m/s")
+    np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
+
+
+def test_pandas_wind_string_units_ignored_for_multi_column():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    out = pandas_wind(_wind_frame("kt"), u="u", v="v", p="pressure", knots=True)
+    np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
+
+
+def test_pandas_wind_mismatched_units_raises():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="different units"):
+        pandas_wind(_wind_frame({"u": "kt", "v": "m/s"}), u="u", v="v", p="pressure")
+
+
+def test_pandas_wind_unknown_units_raises():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="Unsupported wind units 'mph'"):
+        pandas_wind(_wind_frame({"u": "mph", "v": "mph"}), u="u", v="v", p="pressure")
