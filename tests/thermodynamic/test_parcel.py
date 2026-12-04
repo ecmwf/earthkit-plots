@@ -81,6 +81,23 @@ def test_parcel_profiles_requires_pressure():
         ParcelProfiles.from_path(path)
 
 
+def test_parcel_profiles_no_valid_levels():
+    path = _path()
+    for name in ("p", "t", "tv", "tv_env"):
+        setattr(path, name, np.full(8, np.nan))
+    with pytest.raises(ValueError, match="no valid levels"):
+        ParcelProfiles.from_path(path)
+    d = Tephigram()
+    with pytest.raises(ValueError, match="no valid levels"):
+        d.parcel(path)
+    with pytest.raises(ValueError, match="no valid levels"):
+        d.cape_cin(path)
+
+
+def test_cape_cin_without_lfc_is_not_an_error():
+    assert Tephigram().cape_cin(_path(lfc=False, el=False)) == (None, None)
+
+
 def test_level():
     assert level(_level(850.0, 10.0)) == pytest.approx((850.0, 10.0))
     assert level(NAN_LEVEL) is None
@@ -232,3 +249,27 @@ def test_with_earthkit_meteo_parcel():
     assert line.get_ydata()[0] == pytest.approx(1000.0)
     positive, _ = d.cape_cin(path)
     assert positive is not None and len(positive.get_paths()) > 0
+
+
+def test_nan_above_ground_raises():
+    from earthkit.meteo import thermo
+
+    p = np.array([1000.0, 950, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200, 150, 100]) * 100.0
+    t = np.array([30.0, 26, 23, 20, 17, 10, 3, -5, -15, -30, -40, -52, -62, -70]) + K
+    td = np.array([24.0, 21, 18, 15, 12, 0, -10, -20, -30, -45, -55, -65, -75, -85]) + K
+    q = thermo.specific_humidity_from_dewpoint(td, p)
+    tv = thermo.virtual_temperature(t, q)
+    dz = 287.0597 * 0.5 * (tv[1:] + tv[:-1]) / 9.80665 * np.log(p[:-1] / p[1:])
+    zh = np.concatenate([[0.0], np.cumsum(dz)])
+    t[9] = np.nan
+    _, _, extras = thermo.surface_cape_cin(
+        p[1:], t[1:], q[1:], zh[1:], p[0], t[0], q[0], zh[0], extra_outputs=["parcel_path"]
+    )
+    path = extras["parcel_path"]
+    if not hasattr(path, "p"):
+        pytest.skip("earthkit-meteo ParcelPath has no pressure")
+    d = Tephigram()
+    with pytest.raises(ValueError, match="no valid levels"):
+        d.parcel(path)
+    with pytest.raises(ValueError, match="no valid levels"):
+        d.cape_cin(path)

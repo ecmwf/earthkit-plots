@@ -618,6 +618,9 @@ class ThermoDiagram(Subplot):
         """
         Plot the path of a lifted parcel.
 
+        A ``ValueError`` is raised if the path has no valid levels, e.g. because
+        earthkit-meteo discarded a profile containing NaN above the ground.
+
         Parameters
         ----------
         path : earthkit.meteo.thermo.array.cape_cin.ParcelPath
@@ -655,7 +658,9 @@ class ThermoDiagram(Subplot):
         the environment, from the start of the ascent up to the equilibrium
         level. The parcel is warmer than its environment in the positive areas
         and colder in the negative ones. Nothing is shaded when the parcel has no
-        level of free convection.
+        level of free convection. A ``ValueError`` is raised if the path has no
+        valid levels, e.g. because earthkit-meteo discarded a profile containing
+        NaN above the ground.
 
         Parameters
         ----------
@@ -677,7 +682,7 @@ class ThermoDiagram(Subplot):
         """
         prof = parcel.ParcelProfiles.from_path(path)
         top = parcel.shading_top(path)
-        if top is None or len(prof.p) < 2:
+        if top is None:
             return None, None
         in_layer = prof.p >= top
         style = {"alpha": alpha, "linewidth": 0, "zorder": 1, **kwargs}

@@ -63,6 +63,12 @@ class ParcelProfiles:
             The parcel path, e.g. ``extras["parcel_path"]`` returned by
             :func:`earthkit.meteo.thermo.surface_cape_cin` for 1-D (single
             profile) inputs.
+
+        Raises
+        ------
+        ValueError
+            If the path has fewer than two valid levels, which is the case when
+            earthkit-meteo discarded the profile because of missing values.
         """
         if not hasattr(path, "p"):
             raise TypeError(
@@ -78,6 +84,14 @@ class ParcelProfiles:
         t, tv, tv_env = (np.asarray(a, dtype=float) for a in (path.t, path.tv, path.tv_env))
         # Levels below the ground or below the start of the ascent are NaN
         ok = np.isfinite(p) & np.isfinite(t) & np.isfinite(tv) & np.isfinite(tv_env)
+        # A valid path holds at least the start of the ascent and one level above it, and a single
+        # level can neither be drawn as a line nor enclose an area
+        if np.count_nonzero(ok) < 2:
+            raise ValueError(
+                "The parcel path has no valid levels. earthkit-meteo discards the whole column when the profile "
+                "contains NaN above the ground (allow_nans=True); remove or fill the missing levels before "
+                "computing the parcel."
+            )
         order = np.argsort(-p[ok], kind="stable")
         return cls(
             p=p[ok][order] / 100.0,
