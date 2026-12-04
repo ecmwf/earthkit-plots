@@ -859,3 +859,77 @@ def test_single_line_valid_values_draw(cls, method, value):
     d = cls()
     line = getattr(d, method)(value)
     assert len(line.get_xdata()) >= 2
+
+
+# ----------------------------------------------------------------------
+# grid() argument handling
+
+
+def _families(d):
+    return {name: fam.enabled if hasattr(fam, "enabled") else fam for name, fam in d.thermo_grid.families.items()}
+
+
+def test_grid_unknown_keyword_raises_value_error():
+    d = Tephigram()
+    d.ax
+    with pytest.raises(ValueError, match="Unknown grid settings"):
+        d.grid(foo=1)
+
+
+def test_grid_unknown_setting_in_dict_and_constructor():
+    d = Tephigram()
+    with pytest.raises(ValueError, match="Unknown grid settings"):
+        d.grid({"foo": 1})
+    with pytest.raises(ValueError, match="Unknown grid settings"):
+        Tephigram(grid={"foo": 1})
+    with pytest.raises(ValueError, match="Unknown grid settings"):
+        Tephigram(grid={"defaults": {}})
+
+
+def test_grid_dict_merged_with_kwargs():
+    d = Tephigram()
+    d.ax
+    d.grid({"isobars": False}, mixing_ratios=False)
+    only_isobars = _families(Tephigram(grid={"isobars": False}))
+    only_mixing = _families(Tephigram(grid={"mixing_ratios": False}))
+    both = _families(d)
+    assert both["isobars"] == only_isobars["isobars"] != _families(Tephigram(grid=True))["isobars"]
+    assert both["mixing_ratios"] == only_mixing["mixing_ratios"] != _families(Tephigram(grid=True))["mixing_ratios"]
+
+
+def test_grid_kwargs_win_over_dict():
+    d = Tephigram()
+    d.ax
+    d.grid({"layer": "background"}, layer="foreground")
+    assert d.thermo_grid.layer == "foreground"
+
+
+def test_grid_thermogrid_with_kwargs_raises():
+    d = Tephigram()
+    d.ax
+    with pytest.raises(TypeError, match="not both"):
+        d.grid(ThermoGrid(), isobars=False)
+
+
+@pytest.mark.parametrize("off", [False, None])
+def test_grid_off_with_kwargs_raises(off):
+    d = Tephigram()
+    d.ax
+    with pytest.raises(ValueError, match="ignored"):
+        d.grid(off, mixing_ratios=False)
+
+
+def test_grid_existing_usages_still_work():
+    d = Tephigram()
+    d.ax
+    d.grid(mixing_ratios=False)
+    assert d.thermo_grid is not None
+    d.grid(False)
+    assert d.thermo_grid is None
+    g = ThermoGrid(isobars=False)
+    d.grid(g)
+    assert d.thermo_grid is g
+    d.grid()
+    assert d.thermo_grid is not None
+    assert Tephigram(grid={"isobars": False}).thermo_grid is not None
+    assert Tephigram(grid=False).thermo_grid is None

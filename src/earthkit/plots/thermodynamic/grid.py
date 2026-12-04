@@ -184,6 +184,8 @@ class ThermoGrid:
     """
 
     FAMILIES = ("isobars", "isotherms", "dry_adiabats", "saturated_adiabats", "mixing_ratios")
+    # Settings users may give (``defaults`` is set by the diagrams)
+    SETTINGS = (*FAMILIES, "layer")
 
     def __init__(
         self,

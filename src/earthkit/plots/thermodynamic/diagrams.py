@@ -149,6 +149,9 @@ class ThermoDiagram(Subplot):
             return None
         if isinstance(grid, ThermoGrid):
             return grid
+        unknown = set(grid) - set(ThermoGrid.SETTINGS)
+        if unknown:
+            raise ValueError(f"Unknown grid settings {sorted(unknown)}; expected some of {list(ThermoGrid.SETTINGS)}")
         return ThermoGrid(**{"defaults": self._grid_defaults(), **grid})
 
     def _grid_defaults(self):
@@ -285,14 +288,36 @@ class ThermoDiagram(Subplot):
         """
         Set the background lines of the diagram.
 
+        Each call starts from the default grid; settings from earlier calls
+        are not kept.
+
         Parameters
         ----------
-        grid : bool or ThermoGrid
-            ``False`` removes the background lines.
+        grid : bool, dict or ThermoGrid
+            ``True`` draws the default lines, ``False`` removes them. A
+            dict (or a :class:`ThermoGrid`) gives the settings.
         **kwargs
-            Passed to :class:`ThermoGrid` (e.g. ``mixing_ratios=False``).
+            Settings for :class:`ThermoGrid` (e.g. ``mixing_ratios=False``).
+            They are merged into a dict ``grid``, with the keywords taking
+            precedence.
+
+        Raises
+        ------
+        TypeError
+            If keyword settings are given together with a :class:`ThermoGrid`.
+        ValueError
+            If keyword settings are given with ``grid=False`` (or ``None``),
+            or if a setting is unknown.
         """
-        self.thermo_grid = self._parse_grid(kwargs if (grid is True and kwargs) else grid)
+        if isinstance(grid, dict):
+            grid = {**grid, **kwargs}
+        elif kwargs:
+            if isinstance(grid, ThermoGrid):
+                raise TypeError("Give either a ThermoGrid or keyword settings, not both")
+            if grid is False or grid is None:
+                raise ValueError(f"Grid settings {sorted(kwargs)} would be ignored with grid={grid}")
+            grid = kwargs
+        self.thermo_grid = self._parse_grid(grid)
         if self._ax is not None:
             # The bottom ticks follow the mixing-ratio lines
             self._apply_ticks()
