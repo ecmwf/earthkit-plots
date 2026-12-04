@@ -456,18 +456,15 @@ class ThermoDiagram(Subplot):
             q, p_hpa = profiles.extract(specific_humidity, p=p, kind="raw", p_units=p_units)
             td = profiles.dewpoint_from_specific_humidity(q, p_hpa)
         elif relative_humidity is not None and temperature is not None:
-            r, p_hpa = profiles.extract(
+            p_hpa, r, t = profiles.extract_pair(
                 relative_humidity,
+                temperature,
+                names=("relative_humidity", "temperature"),
+                kw_a={"kind": "relative_humidity", "units": relative_humidity_units},
+                kw_b={"kind": "temperature", "units": units},
                 p=p,
-                kind="relative_humidity",
-                units=relative_humidity_units,
                 p_units=p_units,
-                dropna=False,
             )
-            t, p_t = profiles.extract(temperature, p=p, kind="temperature", units=units, p_units=p_units, dropna=False)
-            if not profiles.same_levels(p_hpa, p_t):
-                raise ValueError("relative_humidity and temperature must be on the same pressure levels")
-            p_hpa, r, t = profiles.joint_finite(p_hpa, r, t)
             td = profiles.dewpoint_from_relative_humidity(t, r)
         else:
             raise ValueError("Provide the dewpoint, specific_humidity, or relative_humidity and temperature")
@@ -512,12 +509,9 @@ class ThermoDiagram(Subplot):
         >>> q = t_ens.quantile([0.25, 0.75], dim="member", keep_attrs=True)
         >>> tephi.envelope(q.sel(quantile=0.25), q.sel(quantile=0.75), color="red")
         """
-        kw = {"p": p, "kind": "temperature", "units": units, "p_units": p_units, "column": column, "dropna": False}
-        lo, p_lo = profiles.extract(lower, **kw)
-        hi, p_hi = profiles.extract(upper, **kw)
-        if not profiles.same_levels(p_lo, p_hi):
-            raise ValueError("lower and upper must be on the same pressure levels")
-        p_lo, lo, hi = profiles.joint_finite(p_lo, lo, hi)
+        p_lo, lo, hi = profiles.extract_pair(
+            lower, upper, p=p, kind="temperature", units=units, p_units=p_units, column=column
+        )
         style = {"color": TEMPERATURE_COLOR, "alpha": alpha, "linewidth": 0, "zorder": 1.2, **kwargs}
         return self.ax.fill_betweenx(p_lo, lo, hi, **style)
 

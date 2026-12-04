@@ -416,6 +416,23 @@ def same_levels(p_a, p_b):
     return p_a.shape == p_b.shape and bool(np.allclose(p_a, p_b, equal_nan=True))
 
 
+def extract_pair(a, b, *, names=("lower", "upper"), kw_a=None, kw_b=None, **kw):
+    """
+    Extract two profiles on the same pressure levels, dropping levels where either is missing.
+
+    ``kw`` are passed to :func:`extract` for both, updated by ``kw_a`` and
+    ``kw_b`` for each. Returns ``(p, values_a, values_b)``, pressure in hPa,
+    from the bottom up. Raises a :class:`ValueError` naming ``names`` if the
+    pressure levels of the two differ.
+    """
+    kw = {**kw, "dropna": False}
+    values_a, p_a = extract(a, **{**kw, **(kw_a or {})})
+    values_b, p_b = extract(b, **{**kw, **(kw_b or {})})
+    if not same_levels(p_a, p_b):
+        raise ValueError(f"{names[0]} and {names[1]} must be on the same pressure levels")
+    return joint_finite(p_a, values_a, values_b)
+
+
 def _pressure_values(p, p_units):
     if _is_xarray(p):
         return pressure_to_hpa(p.values, _units(p) or p_units)

@@ -358,9 +358,6 @@ class Hodograph(Subplot):
             frame = profiles.pandas_wind(
                 data, u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
             )
-        ok = np.isfinite(frame["u"].to_numpy(dtype=float)) & np.isfinite(frame["v"].to_numpy(dtype=float))
-        ok &= np.isfinite(frame.index.to_numpy(dtype=float))
-        frame = frame[ok]
         return frame.iloc[np.argsort(-frame.index.to_numpy(dtype=float), kind="stable")]
 
     def wind(
