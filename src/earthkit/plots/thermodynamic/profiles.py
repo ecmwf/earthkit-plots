@@ -85,8 +85,9 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
     p : str, pandas.Series or array-like, optional
         The pressure: the name of a column, or the values. Defaults to the
         index of ``data`` when it is named.
-    kind : {"temperature", "raw"}
-        How the values are converted: temperatures to °C.
+    kind : {"temperature", "relative_humidity", "raw"}
+        How the values are converted: temperatures to °C, relative humidities
+        to percent (fractions are recognised from their units).
     units : str, optional
         Units of the values. Read from ``attrs["units"]`` when not given;
         temperatures default to °C; values above 100 °C trigger a warning.
@@ -150,6 +151,9 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
     if kind == "temperature":
         values = temperature_to_celsius(values, value_units or "celsius")
         value_units = "celsius"
+    elif kind == "relative_humidity":
+        values = relative_humidity_to_percent(values, value_units)
+        value_units = "%"
 
     frame[column] = values
     frame[p_name] = pressure
@@ -230,6 +234,44 @@ def temperature_to_celsius(t, units="celsius"):
     return celsius
 
 
+_RH_PERCENT_UNITS = {"%", "percent", "pct"}
+_RH_FRACTION_UNITS = {"1", "", "fraction", "dimensionless", "0-1"}
+
+
+def relative_humidity_to_percent(values, units=None):
+    """
+    Convert relative humidity values in ``units`` to percent.
+
+    ``units`` of ``None`` means percent. Percent (``"%"``, ``"percent"``,
+    ``"pct"``) is returned unchanged, fractions (``"1"``, ``""``,
+    ``"fraction"``, ``"dimensionless"``, ``"0-1"``) are multiplied by 100;
+    spellings are case- and space-insensitive. Any other units raise a
+    ``ValueError``.
+
+    Warns, without altering the values, when values taken as percent are all
+    at most 1 (and not all zero), which usually means they are fractions.
+    """
+    values = np.asarray(values, dtype=float)
+    if units is None:
+        key = "%"
+    else:
+        key = str(units).replace(" ", "").lower()
+    if key in _RH_FRACTION_UNITS:
+        return values * 100.0
+    if key not in _RH_PERCENT_UNITS:
+        raise ValueError(
+            f"Unsupported relative humidity units {units!r}; expected '%' (also 'percent', 'pct') "
+            "or a fraction ('1', 'fraction', 'dimensionless', '0-1')"
+        )
+    finite = values[np.isfinite(values)]
+    if finite.size and finite.max() <= 1.0 and finite.max() > 0.0:
+        _warn_implausible(
+            "Relative humidity values are all <= 1 %; are they fractions? "
+            "Set the units to '1' (relative_humidity_units='1' or the units attribute)."
+        )
+    return values
+
+
 def find_pressure_coord(data):
     """
     Find the name of the pressure coordinate of an xarray object.
@@ -283,7 +325,8 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         returned as they are.
     units : str, optional
         Units of ``data``. Read from the ``units`` attribute of xarray objects;
-        for plain arrays temperatures default to °C. Implausible magnitudes
+        for plain arrays temperatures default to °C and relative humidities
+        to %. Implausible magnitudes
         (above 100 °C) trigger a warning.
     p_units : str
         Units of ``p`` when it is a plain array. Default hPa; pressures above
@@ -302,7 +345,7 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
             data,
             column=column,
             p=p,
-            kind="temperature" if kind == "temperature" else "raw",
+            kind=kind if kind in ("temperature", "relative_humidity") else "raw",
             units=units,
             p_units=p_units,
         )
@@ -316,10 +359,12 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         else:
             values = data.values
             p_hpa = _pressure_values(p, p_units)
-        units = units or _units(data)
+        units = units or _units(data) or None
     else:
         if p is None:
             raise ValueError("p must be given when the profile is not an xarray object")
+        if units is None and kind == "relative_humidity" and is_pandas(data):
+            units = _pandas_units(data, data.name)
         values = np.asarray(data, dtype=float)
         p_hpa = _pressure_values(p, p_units)
 
@@ -332,9 +377,8 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
 
     if kind == "temperature":
         values = temperature_to_celsius(values, units or "celsius")
-    elif kind == "relative_humidity" and (units or "%").strip() not in ("%", "percent"):
-        # fractions are converted to percent
-        values = values * 100.0
+    elif kind == "relative_humidity":
+        values = relative_humidity_to_percent(values, units)
 
     order = np.argsort(-p_hpa, kind="stable")
     return values[order], p_hpa[order]

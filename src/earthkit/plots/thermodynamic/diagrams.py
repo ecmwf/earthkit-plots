@@ -398,6 +398,7 @@ class ThermoDiagram(Subplot):
         relative_humidity=None,
         temperature=None,
         column=None,
+        relative_humidity_units=None,
         **kwargs,
     ):
         """
@@ -422,12 +423,19 @@ class ThermoDiagram(Subplot):
         specific_humidity : xarray.DataArray or array-like, optional
             Specific humidity profile (kg/kg).
         relative_humidity : xarray.DataArray or array-like, optional
-            Relative humidity profile (%), used together with ``temperature``.
+            Relative humidity profile, used together with ``temperature``:
+            %, or a fraction when its units say so ('1'); read from metadata
+            or ``relative_humidity_units``.
         temperature : xarray.DataArray or array-like, optional
             Temperature profile, used together with ``relative_humidity``.
         column : str, optional
             For a pandas DataFrame, the column holding the dewpoint, see
             :meth:`temperature`.
+        relative_humidity_units : str, optional
+            Units of ``relative_humidity``: ``"%"`` (default for plain arrays)
+            or a fraction (``"1"``). Overrides the ``units`` attribute of xarray
+            and pandas inputs. Values are never converted by magnitude; values
+            all at most 1 taken as % trigger a warning.
         **kwargs
             Passed to :meth:`line`.
         """
@@ -445,7 +453,9 @@ class ThermoDiagram(Subplot):
             q, p_hpa = profiles.extract(specific_humidity, p=p, kind="raw", p_units=p_units)
             td = profiles.dewpoint_from_specific_humidity(q, p_hpa)
         elif relative_humidity is not None and temperature is not None:
-            r, p_hpa = profiles.extract(relative_humidity, p=p, kind="relative_humidity", p_units=p_units)
+            r, p_hpa = profiles.extract(
+                relative_humidity, p=p, kind="relative_humidity", units=relative_humidity_units, p_units=p_units
+            )
             t, p_t = profiles.extract(temperature, p=p, kind="temperature", units=units, p_units=p_units)
             if not np.array_equal(p_hpa, p_t):
                 raise ValueError("relative_humidity and temperature must be on the same pressure levels")

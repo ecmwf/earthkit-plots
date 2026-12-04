@@ -169,7 +169,7 @@ def test_pandas_correct_units_do_not_warn():
         pandas_profile(df, column="t", p="pressure", units="K", p_units="Pa")
         extract(T_K, p=P_PA, units="K", p_units="Pa")
         extract(np.array([np.nan, np.nan]), p=[np.nan, np.nan])
-        extract(np.array([0.5, 0.2]), p=[900.0, 500.0], kind="relative_humidity")
+        extract(np.array([50.0, 20.0]), p=[900.0, 500.0], kind="relative_humidity")
 
 
 def test_xarray_unitless_pressure_warns_for_pa():
@@ -239,3 +239,113 @@ def test_pandas_wind_unknown_units_raises():
 
     with pytest.raises(ValueError, match="Unsupported wind units 'mph'"):
         pandas_wind(_wind_frame({"u": "mph", "v": "mph"}), u="u", v="v", p="pressure")
+
+
+# ---------------------------------------------------------------------------
+# Relative humidity: percent or fraction, from every input type
+# ---------------------------------------------------------------------------
+
+P_RH = np.array([1000.0, 850.0, 500.0])
+T_RH = np.array([15.0, 8.0, -20.0])
+RH_PCT = np.array([80.0, 60.0, 40.0])
+
+
+def _rh_dewpoint(rh, **kwargs):
+    d = Tephigram()
+    t = kwargs.pop("temperature", T_RH)
+    p = kwargs.pop("p", P_RH)
+    d.dewpoint(relative_humidity=rh, temperature=t, p=p, **kwargs)
+    (line,) = (ln for ln in d.ax.lines if ln.get_label() == "Dewpoint")
+    return d, line
+
+
+def _rh_reference():
+    from earthkit.plots.thermodynamic.profiles import dewpoint_from_relative_humidity
+
+    return dewpoint_from_relative_humidity(T_RH, RH_PCT)
+
+
+def _xr_rh(values, units):
+    import xarray as xr
+
+    return xr.DataArray(
+        values, dims="level", coords={"level": ("level", P_RH, {"units": "hPa"})}, attrs={"units": units}
+    )
+
+
+def test_relative_humidity_helper():
+    from earthkit.plots.thermodynamic.profiles import relative_humidity_to_percent as f
+
+    np.testing.assert_allclose(f([50.0, 60.0]), [50.0, 60.0])
+    for u in ("%", "Percent", " pct "):
+        np.testing.assert_allclose(f([50.0], u), [50.0])
+    for u in ("1", "", "Fraction", "dimensionless", "0-1"):
+        np.testing.assert_allclose(f([0.5], u), [50.0])
+    with pytest.raises(ValueError, match="g/kg"):
+        f([0.5], "g/kg")
+
+
+def test_relative_humidity_same_dewpoint_for_all_inputs():
+    ref = _rh_reference()
+    frac = RH_PCT / 100.0
+    inputs = [
+        extract(RH_PCT, p=P_RH, kind="relative_humidity")[0],
+        extract(frac, p=P_RH, kind="relative_humidity", units="1")[0],
+        extract(_xr_rh(RH_PCT, "%"), kind="relative_humidity")[0],
+        extract(_xr_rh(frac, "1"), kind="relative_humidity")[0],
+        extract(_xr_rh(RH_PCT, "Percent"), kind="relative_humidity")[0],
+    ]
+    series = pd.Series(RH_PCT, name="r")
+    series.attrs["units"] = "%"
+    inputs.append(extract(series, p=P_RH, kind="relative_humidity")[0])
+    series_f = pd.Series(frac, name="r")
+    series_f.attrs["units"] = "1"
+    inputs.append(extract(series_f, p=P_RH, kind="relative_humidity")[0])
+    for units, vals in (("%", RH_PCT), ("1", frac)):
+        df = pd.DataFrame({"pressure": P_RH, "r": vals})
+        df.attrs["units"] = {"r": units, "pressure": "hPa"}
+        inputs.append(extract(df, column="r", p="pressure", kind="relative_humidity")[0])
+        df.attrs["units"] = {"r": units}
+        frame, column, _ = pandas_profile(df, column="r", p="pressure", kind="relative_humidity")
+        assert frame.attrs["units"]["r"] == "%"
+        inputs.append(frame[column].to_numpy())
+    from earthkit.plots.thermodynamic.profiles import dewpoint_from_relative_humidity
+
+    for r in inputs:
+        np.testing.assert_allclose(r, RH_PCT)
+        np.testing.assert_allclose(dewpoint_from_relative_humidity(T_RH, r), ref)
+
+
+def test_dewpoint_relative_humidity_units_argument():
+    d1, l1 = _rh_dewpoint(RH_PCT)
+    d2, l2 = _rh_dewpoint(RH_PCT / 100.0, relative_humidity_units="1")
+    np.testing.assert_allclose(l1.get_xdata(), l2.get_xdata())
+    np.testing.assert_allclose(l1.get_ydata(), l2.get_ydata())
+    d3, l3 = _rh_dewpoint(_xr_rh(RH_PCT / 100.0, "1"), temperature=T_RH)
+    np.testing.assert_allclose(l1.get_xdata(), l3.get_xdata())
+
+
+def test_relative_humidity_unknown_units_raise():
+    with pytest.raises(ValueError, match="g/kg"):
+        extract(RH_PCT, p=P_RH, kind="relative_humidity", units="g/kg")
+    with pytest.raises(ValueError, match="g/kg"):
+        extract(_xr_rh(RH_PCT, "g/kg"), kind="relative_humidity")
+    df = pd.DataFrame({"pressure": P_RH, "r": RH_PCT})
+    df.attrs["units"] = {"r": "g/kg"}
+    with pytest.raises(ValueError, match="g/kg"):
+        extract(df, column="r", p="pressure", kind="relative_humidity")
+
+
+def test_relative_humidity_all_below_one_percent_warns():
+    with pytest.warns(UserWarning, match="fractions"):
+        extract(RH_PCT / 100.0, p=P_RH, kind="relative_humidity")
+    with pytest.warns(UserWarning, match="fractions"):
+        extract(_xr_rh(RH_PCT / 100.0, "%"), kind="relative_humidity")
+
+
+def test_relative_humidity_normal_data_does_not_warn():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        extract(RH_PCT, p=P_RH, kind="relative_humidity")
+        extract(RH_PCT / 100.0, p=P_RH, kind="relative_humidity", units="1")
+        extract(np.zeros(3), p=P_RH, kind="relative_humidity")
