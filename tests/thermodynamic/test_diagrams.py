@@ -1031,7 +1031,9 @@ def test_public_methods_return_artists():
     p = np.array([1000.0, 850.0, 700.0, 500.0])
     t = np.array([15.0, 8.0, 0.0, -20.0])
     td = t - 5.0
-    da = xr.DataArray(t, dims="pressure", coords={"pressure": ("pressure", p, {"units": "hPa"})}, attrs={"units": "degC"})
+    da = xr.DataArray(
+        t, dims="pressure", coords={"pressure": ("pressure", p, {"units": "hPa"})}, attrs={"units": "degC"}
+    )
     df = pd.DataFrame({"pressure": p, "t": t, "td": td})
 
     d = SkewT()
@@ -1051,3 +1053,82 @@ def test_public_methods_return_artists():
     assert isinstance(d.wind(u, u, p=p), mquiver.Barbs)
     assert isinstance(d.wind(u, u, p=p, panel=True), mquiver.Barbs)
     assert isinstance(d.isotherm(0), mlines.Line2D)
+
+
+# ---- ThermoAxes coordinate helpers ----
+
+
+@pytest.mark.parametrize("cls", [Tephigram, SkewT, Emagram])
+def test_to_from_diagram_roundtrip(cls):
+    d = cls()
+    ax = d.ax
+    t = np.array([-20.0, 0.0, 25.0])
+    p = np.array([900.0, 500.0, 250.0])
+    x, y = ax.to_diagram(t, p)
+    t2, p2 = ax.from_diagram(x, y)
+    np.testing.assert_allclose(t2, t, atol=1e-6)
+    np.testing.assert_allclose(p2, p, rtol=1e-6)
+    # the bottom of the diagram is the highest pressure
+    x0, x1, y0, y1 = d.extent
+    xb, yb = ax.to_diagram(0.0, 1000.0)
+    xt, yt = ax.to_diagram(0.0, 200.0)
+    assert yb < yt
+
+
+@pytest.mark.parametrize("cls", [Tephigram, SkewT])
+def test_annotate_at_temperature_pressure(cls):
+    d = cls()
+    ax = d.ax
+    ann = ax.annotate("here", (10.0, 700.0))
+    x, y = ax.to_diagram(10.0, 700.0)
+    d.figure.fig.canvas.draw()
+    disp = ax.transData.transform((x, y))
+    np.testing.assert_allclose(ann._get_xy_display(), disp, atol=1e-6)
+
+
+def test_annotate_respects_explicit_xycoords():
+    d = SkewT()
+    ax = d.ax
+    ann = ax.annotate("here", (0.5, 0.5), xycoords="axes fraction")
+    d.figure.fig.canvas.draw()
+    np.testing.assert_allclose(ann._get_xy_display(), ax.transAxes.transform((0.5, 0.5)), atol=1e-6)
+
+
+# ---- x_axis="mixing_ratio" ----
+
+
+@pytest.mark.parametrize("cls", [SkewT, Emagram])
+def test_x_axis_mixing_ratio_labels(cls):
+    d = cls(x_axis="mixing_ratio")
+    d.ax
+    values = d.thermo_grid.families["mixing_ratios"].values
+    assert _xticklabels(d) == [f"{v:g}" for v in values]
+    assert d.ax.get_xlabel() == ""
+    x0, x1, y0, _ = d.extent
+    xpos = d.ax.get_xticks()
+    t, p = d.geometry.inverse(xpos, np.full_like(xpos, y0))
+    td = thermo_backend().dewpoint_from_mixing_ratio(np.asarray(values) / 1000.0, p * 100.0) - T_C2K
+    np.testing.assert_allclose(t, td, atol=0.05)
+
+
+@pytest.mark.parametrize("cls", [SkewT, Emagram, Tephigram])
+def test_x_axis_mixing_ratio_without_lines_falls_back_to_temperature(cls):
+    d = cls(x_axis="mixing_ratio", grid={"mixing_ratios": False})
+    d.ax
+    assert d.ax.get_xlabel() == "Temperature (°C)"
+    labels = _xticklabels(d)
+    assert labels  # temperatures, not mixing ratios
+    x0, _, y0, _ = d.extent
+    t, _ = d.geometry.inverse(d.ax.get_xticks(), np.full(len(labels), y0))
+    np.testing.assert_allclose(t, [float(v) for v in labels], atol=0.5)
+
+
+def test_x_axis_temperature_on_tephigram_labels_temperatures():
+    d = Tephigram(x_axis="temperature")
+    d.ax
+    assert d.ax.get_xlabel() == "Temperature (°C)"
+
+
+def test_x_axis_invalid():
+    with pytest.raises(ValueError, match="x_axis"):
+        SkewT(x_axis="dewpoint")

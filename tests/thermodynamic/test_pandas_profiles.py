@@ -349,3 +349,128 @@ def test_relative_humidity_normal_data_does_not_warn():
         extract(RH_PCT, p=P_RH, kind="relative_humidity")
         extract(RH_PCT / 100.0, p=P_RH, kind="relative_humidity", units="1")
         extract(np.zeros(3), p=P_RH, kind="relative_humidity")
+
+
+# ---- pandas_wind: the ways of giving the pressure and the error paths ----
+
+
+def _pw_frame():
+    return pd.DataFrame({
+        "pres": [500.0, 850.0, 700.0],
+        "uu": [10.0, 2.0, 5.0],
+        "vv": [0.0, 1.0, -3.0],
+        "lat": [1.0] * 3,
+    })
+
+
+def test_pandas_wind_pressure_column():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    out = pandas_wind(_pw_frame(), u="uu", v="vv", p="pres")
+    assert out.index.name == "pres"
+    np.testing.assert_allclose(out.index, [500, 850, 700])
+    np.testing.assert_allclose(out["u"], [10, 2, 5])
+    np.testing.assert_allclose(out["v"], [0, 1, -3])
+    assert "lat" in out.columns
+    assert out.attrs["units"]["u"] == "m/s"
+    assert out.attrs["units"]["pres"] == "hPa"
+
+
+@pytest.mark.parametrize("p", [None, "pres"])
+def test_pandas_wind_pressure_from_named_index(p):
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = _pw_frame().set_index("pres")
+    out = pandas_wind(df, u="uu", v="vv", p=p)
+    assert out.index.name == "pres"
+    np.testing.assert_allclose(out.index, [500, 850, 700])
+    np.testing.assert_allclose(out["u"], [10, 2, 5])
+
+
+@pytest.mark.parametrize("kind", ["array", "series"])
+def test_pandas_wind_pressure_values(kind):
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = _pw_frame().drop(columns="pres")
+    values = [50000.0, 85000.0, 70000.0]
+    p = np.array(values) if kind == "array" else pd.Series(values, name="plev")
+    out = pandas_wind(df, u="uu", v="vv", p=p, p_units="Pa")
+    assert out.index.name == ("pressure" if kind == "array" else "plev")
+    np.testing.assert_allclose(out.index, [500, 850, 700])
+
+
+def test_pandas_wind_knots_and_dropna():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = _pw_frame()
+    df.loc[1, "uu"] = np.nan
+    out = pandas_wind(df, u="uu", v="vv", p="pres", knots=True)
+    np.testing.assert_allclose(out.index, [500, 700])
+    np.testing.assert_allclose(out["u"], np.array([10, 5]) / 0.514444, rtol=1e-4)
+    assert out.attrs["units"]["u"] == "knots"
+
+
+def test_pandas_wind_speed_direction():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = pd.DataFrame({"p": [500.0, 700.0], "ff": [10.0, 5.0], "dd": [270.0, 180.0]})
+    out = pandas_wind(df, speed="ff", direction="dd", p="p")
+    # from the west blows towards +x; from the south towards +y
+    np.testing.assert_allclose(out["u"], [10, 0], atol=1e-9)
+    np.testing.assert_allclose(out["v"], [0, 5], atol=1e-9)
+
+
+@pytest.mark.parametrize("kw", [{"u": "nope", "v": "vv"}, {"u": "uu", "v": "nope"}])
+def test_pandas_wind_missing_component_column(kw):
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="nope"):
+        pandas_wind(_pw_frame(), p="pres", **kw)
+
+
+def test_pandas_wind_missing_speed_column():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="speed"):
+        pandas_wind(_pw_frame(), speed="nope", direction="vv", p="pres")
+
+
+def test_pandas_wind_missing_pressure_column():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="Pressure column 'nope'"):
+        pandas_wind(_pw_frame(), u="uu", v="vv", p="nope")
+
+
+def test_pandas_wind_wrong_length_array():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="2 values but the profile has 3"):
+        pandas_wind(_pw_frame(), u=[1.0, 2.0], v="vv", p="pres")
+
+
+def test_pandas_wind_no_pressure():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = _pw_frame().drop(columns="pres")
+    with pytest.raises(ValueError, match="Give the pressure"):
+        pandas_wind(df, u="uu", v="vv")
+
+
+def test_pandas_wind_no_wind_given():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    with pytest.raises(ValueError, match="Provide u and v, or speed and direction"):
+        pandas_wind(_pw_frame(), p="pres")
+    with pytest.raises(ValueError, match="Provide u and v"):
+        pandas_wind(_pw_frame(), p="pres", u="uu")
+
+
+def test_pandas_wind_array_components_and_no_dropna():
+    from earthkit.plots.thermodynamic.profiles import pandas_wind
+
+    df = _pw_frame()
+    out = pandas_wind(df, u=np.array([1.0, np.nan, 3.0]), v=pd.Series([4.0, 5.0, 6.0]), p="pres", dropna=False)
+    np.testing.assert_allclose(out["u"], [1, np.nan, 3])
+    np.testing.assert_allclose(out["v"], [4, 5, 6])
+    assert len(out) == 3

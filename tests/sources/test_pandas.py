@@ -351,3 +351,50 @@ def test_geographic_columns():
     source = get_source(df, x="lon", y="lat", z="t2m", context=PlotContext.GEOGRAPHIC_1D)
     np.testing.assert_array_equal(source.z.values, [280.0, 285.0])
     assert source.metadata("name") == "t2m"
+
+
+def _lead_frame(lead, **extra):
+    return pd.DataFrame({"step": lead, "t2m": [280.0, 281.0], **extra})
+
+
+def test_datetime_lead_pandas_timedelta():
+    df = _lead_frame(pd.to_timedelta(["3h", "3h"]))
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert dt["lead_time"] == datetime.timedelta(hours=3)
+    assert type(dt["lead_time"]) is datetime.timedelta
+
+
+def test_datetime_lead_python_timedelta():
+    df = _lead_frame([datetime.timedelta(hours=12)] * 2, valid_time=pd.to_datetime(["2024-01-02"] * 2))
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert dt["lead_time"] == datetime.timedelta(hours=12)
+    assert dt["base_time"] == datetime.datetime(2024, 1, 1, 12)
+
+
+def test_datetime_lead_non_timedelta_ignored():
+    df = _lead_frame([6, 6], valid_time=pd.to_datetime(["2024-01-02"] * 2))
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert "lead_time" not in dt
+    assert dt["valid_time"] == datetime.datetime(2024, 1, 2)
+    assert dt["base_time"] == datetime.datetime(2024, 1, 2)
+
+
+def test_datetime_lead_from_base_and_valid():
+    df = pd.DataFrame({
+        "forecast_reference_time": pd.to_datetime(["2024-01-01 00:00"] * 2),
+        "valid_time": pd.to_datetime(["2024-01-01 18:00"] * 2),
+        "t2m": [280.0, 281.0],
+    })
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert dt["lead_time"] == datetime.timedelta(hours=18)
+    assert dt["base_time"] == datetime.datetime(2024, 1, 1)
+
+
+def test_datetime_lead_python_timedelta_with_base_only():
+    df = pd.DataFrame({
+        "forecast_reference_time": pd.to_datetime(["2024-01-01"] * 2),
+        "step": [datetime.timedelta(hours=6)] * 2,
+        "t2m": [280.0, 281.0],
+    })
+    dt = get_source(df, y="t2m", context=PlotContext.CARTESIAN_1D).datetime()
+    assert dt["valid_time"] == datetime.datetime(2024, 1, 1, 6)

@@ -307,6 +307,11 @@ class ThermoDiagram(Subplot):
             They are merged into a dict ``grid``, with the keywords taking
             precedence.
 
+        Returns
+        -------
+        ThermoDiagram
+            The diagram itself, so calls can be chained.
+
         Raises
         ------
         TypeError
@@ -314,11 +319,6 @@ class ThermoDiagram(Subplot):
         ValueError
             If keyword settings are given with ``grid=False`` (or ``None``),
             or if a setting is unknown.
-
-        Returns
-        -------
-        ThermoDiagram
-            The diagram itself, so calls can be chained.
         """
         if isinstance(grid, dict):
             grid = {**grid, **kwargs}

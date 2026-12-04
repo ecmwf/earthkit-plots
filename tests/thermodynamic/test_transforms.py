@@ -142,3 +142,36 @@ def test_thermo_backend_checks_required_functions(monkeypatch):
         monkeypatch.undo()
         transforms.thermo_backend.cache_clear()
     assert transforms.thermo_backend() is real
+
+
+# ---- earthkit-meteo not installed ----
+
+
+@pytest.fixture
+def _no_meteo(monkeypatch):
+    import sys
+
+    from earthkit.plots.thermodynamic import transforms
+
+    transforms.thermo_backend.cache_clear()
+    for name in (
+        "earthkit.meteo",
+        "earthkit.meteo.thermo",
+        "earthkit.meteo.thermo.array",
+        "earthkit.meteo.wind",
+        "earthkit.meteo.wind.array",
+    ):
+        monkeypatch.setitem(sys.modules, name, None)
+    yield transforms
+    monkeypatch.undo()
+    transforms.thermo_backend.cache_clear()
+
+
+def test_thermo_backend_without_meteo(_no_meteo):
+    with pytest.raises(ImportError, match=r"pip install 'earthkit-plots\[thermo\]'"):
+        _no_meteo.thermo_backend()
+
+
+def test_wind_backend_without_meteo(_no_meteo):
+    with pytest.raises(ImportError, match=r"pip install 'earthkit-plots\[thermo\]'"):
+        _no_meteo.wind_backend()

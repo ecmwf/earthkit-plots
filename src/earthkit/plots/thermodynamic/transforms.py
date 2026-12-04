@@ -69,7 +69,7 @@ def thermo_backend():
     """
     try:
         from earthkit.meteo.thermo import array as thermo
-    except ImportError as e:  # pragma: no cover - depends on the environment
+    except ImportError as e:
         raise ImportError(f"Thermodynamic diagrams require earthkit-meteo. {_INSTALL_HINT}") from e
     missing = [name for name in REQUIRED_THERMO_FUNCTIONS if not hasattr(thermo, name)]
     if missing:
@@ -90,7 +90,7 @@ def wind_backend():
     """Return the ``earthkit.meteo.wind.array`` module."""
     try:
         from earthkit.meteo.wind import array as wind
-    except ImportError as e:  # pragma: no cover - depends on the environment
+    except ImportError as e:
         raise ImportError(f"Thermodynamic diagrams require earthkit-meteo. {_INSTALL_HINT}") from e
     return wind
 
