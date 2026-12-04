@@ -93,16 +93,10 @@ class ThermoDiagram(Subplot):
                 "Omit ax= to let the diagram create its own axes."
             )
         super().__init__(*args, **kwargs)
-        self.temperature_range = tuple(
-            float(v) for v in (temperature_range if temperature_range is not None else self.default_temperature_range)
+        self._set_ranges(
+            temperature_range if temperature_range is not None else self.default_temperature_range,
+            pressure_range if pressure_range is not None else self.default_pressure_range,
         )
-        self.pressure_range = tuple(
-            float(v) for v in (pressure_range if pressure_range is not None else self.default_pressure_range)
-        )
-        if self.pressure_range[0] <= self.pressure_range[1]:
-            raise ValueError(f"pressure_range must be (bottom, top) with bottom > top, got {self.pressure_range}")
-        if self.temperature_range[0] >= self.temperature_range[1]:
-            raise ValueError(f"temperature_range must be (minimum, maximum), got {self.temperature_range}")
         self.x_axis = x_axis if x_axis is not None else self.default_x_axis
         if self.x_axis not in ("temperature", "mixing_ratio"):
             raise ValueError(f"x_axis must be 'temperature' or 'mixing_ratio', got {self.x_axis!r}")
@@ -114,6 +108,29 @@ class ThermoDiagram(Subplot):
         self._side_panels = []
         if ax is not None:
             self._setup_axes()
+
+    def _set_ranges(self, temperature_range, pressure_range):
+        """Validate both ranges, then set them (neither is set if one is invalid)."""
+
+        def convert(name, values):
+            try:
+                values = tuple(float(v) for v in values)
+            except (TypeError, ValueError):
+                raise ValueError(f"{name} must be two numbers, got {values!r}") from None
+            if len(values) != 2:
+                raise ValueError(f"{name} must have exactly two values, got {values}")
+            return values
+
+        temperature_range = convert("temperature_range", temperature_range)
+        pressure_range = convert("pressure_range", pressure_range)
+        if pressure_range[0] <= pressure_range[1]:
+            raise ValueError(f"pressure_range must be (bottom, top) with bottom > top, got {pressure_range}")
+        if pressure_range[1] <= 0:
+            raise ValueError(f"pressure_range must be positive, got {pressure_range}")
+        if temperature_range[0] >= temperature_range[1]:
+            raise ValueError(f"temperature_range must be (minimum, maximum), got {temperature_range}")
+        self.temperature_range = temperature_range
+        self.pressure_range = pressure_range
 
     def _make_geometry(self):
         raise NotImplementedError
@@ -235,10 +252,10 @@ class ThermoDiagram(Subplot):
         pressure_range : tuple of float, optional
             ``(bottom, top)`` pressure (hPa).
         """
-        if temperature_range is not None:
-            self.temperature_range = tuple(float(v) for v in temperature_range)
-        if pressure_range is not None:
-            self.pressure_range = tuple(float(v) for v in pressure_range)
+        self._set_ranges(
+            temperature_range if temperature_range is not None else self.temperature_range,
+            pressure_range if pressure_range is not None else self.pressure_range,
+        )
         if self._ax is not None:
             self._setup_axes()
         return self

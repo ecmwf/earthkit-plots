@@ -715,3 +715,48 @@ def test_figure_gridlines_sharex_ignores_diagrams():
     fig.gridlines()
     assert _gridliners(top.ax)[0].bottom_labels is False
     assert _gridliners(bottom.ax)[0].bottom_labels is True
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"pressure_range": (100, 1000)}, "bottom > top"),
+        ({"temperature_range": (50, -40)}, "temperature_range must be"),
+        ({"pressure_range": (1000, -10)}, "must be positive"),
+        ({"pressure_range": (1000, 0)}, "must be positive"),
+        ({"pressure_range": (1000, 500, 100)}, "exactly two values"),
+        ({"temperature_range": (-40,)}, "exactly two values"),
+    ],
+)
+def test_invalid_ranges_rejected(cls, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        cls(**kwargs)
+    d = cls()
+    before = (d.temperature_range, d.pressure_range)
+    with pytest.raises(ValueError, match=message):
+        d.set_extent(**kwargs)
+    assert (d.temperature_range, d.pressure_range) == before
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_failed_set_extent_is_atomic(cls):
+    d = cls()
+    before = (d.temperature_range, d.pressure_range)
+    with pytest.raises(ValueError, match="bottom > top"):
+        d.set_extent(temperature_range=(-20, 30), pressure_range=(100, 1000))
+    assert (d.temperature_range, d.pressure_range) == before
+    with pytest.raises(ValueError, match="temperature_range must be"):
+        d.set_extent(temperature_range=(30, -20), pressure_range=(900, 200))
+    assert (d.temperature_range, d.pressure_range) == before
+
+
+@pytest.mark.parametrize("cls", DIAGRAMS)
+def test_valid_set_extent_updates_ranges(cls):
+    d = cls()
+    d.set_extent(temperature_range=(-20, 30), pressure_range=(900, 200))
+    assert d.temperature_range == (-20.0, 30.0)
+    assert d.pressure_range == (900.0, 200.0)
+    d.set_extent(pressure_range=(800, 300))
+    assert d.temperature_range == (-20.0, 30.0)
+    assert d.pressure_range == (800.0, 300.0)
