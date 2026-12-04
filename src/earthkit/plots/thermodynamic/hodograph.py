@@ -215,6 +215,11 @@ class Hodograph(Subplot):
             self._setup_axes()
         return self._ax
 
+    def _pre_render(self):
+        # Draw the hodograph (its rings and cross-hairs) even if no data
+        # has been plotted on it
+        self.ax
+
     @property
     def max_speed(self):
         """Radius of the outermost speed ring."""

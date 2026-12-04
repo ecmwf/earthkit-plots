@@ -1687,9 +1687,7 @@ class Figure:
         for subplot in self.subplots:
             if isinstance(subplot, TimeSeries):
                 subplot._apply_tight_time_axis()
-            pre_render = getattr(subplot, "_pre_render", None)
-            if pre_render is not None:
-                pre_render()
+            subplot._pre_render()
 
     def show(self, *args, **kwargs):
         """

@@ -2442,6 +2442,9 @@ class Subplot:
         else:
             return SubplotFormatter(self, unique=unique, axis=axis).format(string)
 
+    def _pre_render(self):
+        """Hook called by the figure before rendering; subclasses may create their axes or finalise layout."""
+
     def show(self):
         """Display the plot."""
         return self.figure.show()

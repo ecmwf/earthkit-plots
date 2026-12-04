@@ -372,3 +372,12 @@ def test_hodograph_pandas_attrs_units():
 def test_hodograph_mismatched_units_raises():
     with pytest.raises(ValueError, match="different units"):
         Hodograph().wind(_da(U, "kt", "u"), _da(V, "m/s", "v"), p=P)
+
+
+def test_empty_hodograph_in_figure_draws_rings(tmp_path):
+    figure = ekp.Figure(rows=1, columns=2)
+    hodo = figure.add_hodograph(0, 0)
+    assert hodo._ax is None
+    figure.save(tmp_path / "empty_hodograph.png")
+    assert hodo._ax is not None
+    assert len(hodo._grid_artists) > 0
