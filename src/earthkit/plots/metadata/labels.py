@@ -211,6 +211,38 @@ def default_label(data):
     return format_string
 
 
+CHEM_NAME_KEYS = ["chemName", "parameter.chem_long_name", "GRIB_chemName"]
+_MISSING_CHEM_VALUES = {"", "unknown", "missing"}
+
+
+def _chem_name(search):
+    """Find a usable chemical constituent name via ``search``, or None."""
+    for key in CHEM_NAME_KEYS:
+        try:
+            value = search(key, None)
+        except Exception:
+            continue
+        if isinstance(value, (list, tuple)):
+            unique = {v for v in value if v is not None}
+            value = unique.pop() if len(unique) == 1 else None
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if value.lower() not in _MISSING_CHEM_VALUES:
+            return value
+    return None
+
+
+def _append_chem_name(label, search):
+    """Append " of {chemName}" to a variable name label if a chem name exists."""
+    chem = _chem_name(search)
+    if chem is None or chem.lower() in label.lower():
+        return label
+    if len(chem) > 1 and chem[1].islower():
+        chem = chem[0].lower() + chem[1:]
+    return f"{label} of {chem}"
+
+
 def extract(data, attr, default=None, issue_warnings=True, axis=None):
     """
     Extract an attribute from a data object.
@@ -294,6 +326,9 @@ def extract(data, attr, default=None, issue_warnings=True, axis=None):
                 label = [lab.replace("_", " ") if isinstance(lab, str) else lab for lab in label]
             elif isinstance(label, str):
                 label = label.replace("_", " ")
+
+        if attr == "variable_name" and axis is None and isinstance(label, str) and label:
+            label = _append_chem_name(label, search)
 
     if label is None:
         label = default
