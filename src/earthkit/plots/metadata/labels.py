@@ -15,7 +15,7 @@
 
 import numpy as np
 
-from earthkit.plots.metadata.formatters import TimeFormatter, format_month
+from earthkit.plots.metadata.formatters import TimeFormatter, format_month, time_range_start
 from earthkit.plots.utils.string_utils import (
     list_to_human,
     magnitude_string_from_components,
@@ -137,6 +137,13 @@ DEFAULT_FORECAST_TITLE = (
     "Valid time: {valid_time:%H:%M} on {valid_time:%Y-%m-%d} (T+{lead_time})"
 )
 
+#: Default title for forecast plots of fields valid over a time range.
+DEFAULT_FORECAST_RANGE_TITLE = (
+    "{variable_name}\n"
+    "Base time: {base_time:%H:%M} on {base_time:%Y-%m-%d}   "
+    "Valid time: {valid_time:%H:%M} on {valid_time:%Y-%m-%d} (T+{start_lead_time} to T+{lead_time})"
+)
+
 #: Default title for analysis plots (with time).
 DEFAULT_ANALYSIS_TITLE = "{variable_name} at {valid_time:%H:%M} on {valid_time:%Y-%m-%d}"
 
@@ -148,6 +155,7 @@ TIME_KEYS = [
     "base_time",
     "valid_time",
     "lead_time",
+    "start_lead_time",
     "time",
     "utc_offset",
     "time.valid_datetime",
@@ -206,6 +214,8 @@ def default_label(data):
     """
     if data.metadata("type") == "an":
         format_string = DEFAULT_ANALYSIS_TITLE
+    elif time_range_start(data) is not None:
+        format_string = DEFAULT_FORECAST_RANGE_TITLE
     else:
         format_string = DEFAULT_FORECAST_TITLE
     return format_string
