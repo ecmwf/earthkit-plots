@@ -694,9 +694,14 @@ class TimeFormatter:
         lead_times = []
         for time in self.times:
             # Prefer an explicit step/lead_time value.
-            step = time.get("lead_time") or time.get("time.step")
-            if step is not None:
-                lead_times.append(_coerce_to_timedelta(step))
+            step = time.get("lead_time")
+            if step is None:
+                step = time.get("time.step")
+            # Multi-field sources (e.g. u/v vector pairs) carry one step per field
+            steps = step if isinstance(step, (list, tuple)) else [step]
+            steps = [_coerce_to_timedelta(s) for s in steps if s is not None]
+            if steps:
+                lead_times.extend(steps)
                 continue
             btime = self._named_time(time, "base_time")
             vtime = self._named_time(time, "valid_time")
