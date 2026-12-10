@@ -426,8 +426,13 @@ class LayerFormatter(BaseFormatter):
                     else None
                 )
                 style_units = getattr(self.layer.style, "units", None) if self.layer.style is not None else None
+                units_label = getattr(self.layer.style, "_units_label", None) if self.layer.style is not None else None
                 if axis_specific_units is not None:
                     value = [f"__units__{axis_specific_units}"]
+                elif units_label is not None:
+                    # An explicit units label is used verbatim, without parsing
+                    # it as units (which would drop e.g. a "10^-3" multiplier)
+                    value = [units_label]
                 elif style_units:
                     value = [f"__units__{style_units}"]
                 else:
