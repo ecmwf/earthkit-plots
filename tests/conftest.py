@@ -28,6 +28,15 @@ def pytest_addoption(parser):
     )
 
 
+@pytest.fixture(autouse=True)
+def close_figures():
+    """Close all matplotlib figures opened during each test."""
+    yield
+    import matplotlib.pyplot as plt
+
+    plt.close("all")
+
+
 @pytest.fixture(scope="session")
 def mpl_image_compare_setup(request):
     if not request.config.getoption("--test-images"):
