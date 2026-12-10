@@ -277,17 +277,18 @@ def _append_wave_spectra(label, search):
     return f"{label}, {freq:g} Hz, {direction:g}\N{DEGREE SIGN}"
 
 
-#: Keys giving the level type, and the values of those keys for soil layers.
+#: Keys giving the level type, and the values of those keys for numbered
+#: layers (GRIB typeOfLevel / earthkit-data vertical.level_type).
 LEVEL_TYPE_KEYS = ["typeOfLevel", "vertical.level_type"]
-SOIL_LEVEL_TYPES = {"soilLayer", "soil_layer"}
+LAYER_LEVEL_TYPES = {"soilLayer", "soil_layer", "seaIceLayer", "sea_ice_layer"}
 
 
-def _append_soil_level(label, search):
-    """Append " level {n}" for soil layer data, e.g. "Soil temperature level 2".
+def _append_layer_level(label, search):
+    """Append " level {n}" for numbered layer data, e.g. "Soil temperature level 2".
 
-    In GRIB2, soil parameters such as soil temperature are encoded once with
-    the soil level in the level metadata, rather than as one parameter per
-    level (e.g. "Soil temperature level 2" in GRIB1).
+    In GRIB2, layered parameters such as soil or sea ice temperature are
+    encoded once with the layer number in the level metadata, rather than as
+    one parameter per level (e.g. "Soil temperature level 2" in GRIB1).
     """
     level_type = None
     for key in LEVEL_TYPE_KEYS:
@@ -297,7 +298,7 @@ def _append_soil_level(label, search):
             continue
         if level_type is not None:
             break
-    if level_type not in SOIL_LEVEL_TYPES or "level" in label.lower():
+    if level_type not in LAYER_LEVEL_TYPES or "level" in label.lower():
         return label
     level = _first_float(search, ["level", "vertical.level"])
     if level is None:
@@ -390,7 +391,7 @@ def extract(data, attr, default=None, issue_warnings=True, axis=None):
                 label = label.replace("_", " ")
 
         if attr == "variable_name" and axis is None and isinstance(label, str) and label:
-            label = _append_soil_level(label, search)
+            label = _append_layer_level(label, search)
             label = _append_chem_name(label, search)
             label = _append_wave_spectra(label, search)
 

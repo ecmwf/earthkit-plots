@@ -49,3 +49,13 @@ def test_soil_layer_equal_lists_collapse():
 def test_soil_layer_differing_levels_unchanged():
     md = {"name": "Soil temperature", "typeOfLevel": "soilLayer", "level": [1, 2]}
     assert title(md) == "Soil temperature"
+
+
+def test_sea_ice_layer_grib_keys():
+    md = {"name": "Sea ice temperature", "typeOfLevel": "seaIceLayer", "level": 3}
+    assert title(md) == "Sea ice temperature level 3"
+
+
+def test_sea_ice_layer_component_keys():
+    md = {"name": "Sea ice temperature", "vertical.level_type": "sea_ice_layer", "vertical.level": 1}
+    assert title(md) == "Sea ice temperature level 1"
