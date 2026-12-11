@@ -15,6 +15,7 @@ Version updates
 .. toctree::
     :maxdepth: 1
 
+    version-1.1-updates
     version-1.0-updates
     version-0.6-updates
     version-0.5-updates

@@ -29,7 +29,7 @@ nbformat
 healpy
 earthkit-geo~=1.0
 earthkit-transforms~=1.0
-earthkit-meteo~=1.0
+earthkit-meteo>=1.4.0
 mir-python
 eckit
 reverse-geocode

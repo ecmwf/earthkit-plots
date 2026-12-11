@@ -196,6 +196,10 @@ nbsphinx_thumbnails = {
     "examples/examples/time-series/timeseries-introduction": "_static/thumbnails/timeseries-introduction.png",
     "examples/examples/time-series/timeseries-climate-stripes": "_static/thumbnails/timeseries-climate-stripes.png",
     "examples/examples/time-series/timeseries-multibox": "_static/thumbnails/timeseries-multibox.png",
+    "examples/examples/thermodynamic/thermodynamic-tephigram": "_static/thumbnails/thermodynamic-tephigram.png",
+    "examples/examples/thermodynamic/thermodynamic-skewt": "_static/thumbnails/thermodynamic-skewt.png",
+    "examples/examples/thermodynamic/thermodynamic-emagram": "_static/thumbnails/thermodynamic-emagram.png",
+    "examples/examples/thermodynamic/thermodynamic-grids": "_static/thumbnails/thermodynamic-grids.png",
 }
 
 # intersphinx configuration
