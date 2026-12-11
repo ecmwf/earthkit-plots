@@ -1,0 +1,5 @@
+{% extends "ci-infrastructure/python-runner.sh.j2" %}
+{% block test %}
+cd "$CI_SOURCE_DIR"
+python -m pytest -vv -m 'not notebook and not mpl_image' --cov=. --cov-report=xml
+{% endblock %}
