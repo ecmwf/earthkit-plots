@@ -4,35 +4,8 @@ Version 1.0 Updates
 Version 1.0.5
 =============
 
-New features
-++++++++++++
-
-- pandas ``DataFrame`` and ``Series`` objects are now handled by a dedicated extractor, which
-  reads column names, the index, units and metadata (e.g. constant columns such as a station's
-  latitude and longitude, and ``DataFrame.attrs``) in the same way as for xarray objects.
-  (:pr:`288`)
-
-- A ``Series`` or single-column ``DataFrame`` is now plotted against its index (when that is
-  named or holds datetimes) rather than against the position ``0..n-1`` of the values.
-  (:pr:`288`)
-
-- A multi-column ``DataFrame`` plotted without naming a column (e.g. ``Subplot().line(df)``)
-  keeps its previous behaviour: one line per column, against the position of the values. To
-  plot against the index, name the column, e.g. ``line(df, y="column")``. (:pr:`288`)
-
-- Units of pandas objects are read from ``attrs["units"]``. A string is the units of a ``Series``
-  or single-column ``DataFrame`` only, and is not applied to the columns of a multi-column
-  ``DataFrame`` (nor to its index); use a mapping from column names to units,
-  e.g. ``df.attrs["units"] = {"t": "K", "pressure": "Pa"}``, for those. (:pr:`288`)
-
-- Thermodynamic diagrams (tephigram, skew-T and emagram) and hodographs require
-  ``earthkit-meteo>=1.4.0``, installed with ``pip install 'earthkit-plots[thermo]'``. (:pr:`288`)
-
 Bug fixes
 +++++++++
-
-- ``Figure.gridlines()`` now only draws gridlines on maps, so figures that mix maps with other
-  subplots no longer raise an error. (:pr:`288`)
 
 - Fixed unit conversion and unit comparison failures with pint 0.26 and later. Both are now
   delegated to earthkit-utils. (:pr:`259`)
