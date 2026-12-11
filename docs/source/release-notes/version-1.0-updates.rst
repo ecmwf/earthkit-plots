@@ -24,11 +24,23 @@ Bug fixes
 - Fixed ``Map.legend()`` silently drawing nothing for choropleth layers; a colorbar is now
   added, as it is for other coloured layers. (:pr:`257`)
 
+- ``ekp.plot()`` is now exported at the top level alongside ``ekp.quickplot()``; previously it
+  was referenced in the ``quickplot`` documentation but could not be called. (:pr:`289`)
+
+Other changes
++++++++++++++
+
+- The ``ekp.geo``, ``ekp.timeseries`` and ``ekp.climatology`` namespaces are now proper
+  submodules (``earthkit.plots.geo``, ``earthkit.plots.timeseries`` and
+  ``earthkit.plots.climatology``), so they can be imported directly, e.g.
+  ``import earthkit.plots.geo``. ``earthkit.plots.namespaces`` is kept for backwards
+  compatibility. (:pr:`277`)
+
 Documentation
 +++++++++++++
 
-- Updated docstrings and documentation examples to use ``ekp.geo.plot()`` in place of the
-  non-existent ``ekp.plot()``, and documented the ``figsize``, ``mode`` and ``combine_vectors``
+- Updated docstrings and documentation examples to use the namespaced ``ekp.geo.plot()``,
+  and documented the ``figsize``, ``mode`` and ``combine_vectors``
   arguments of ``ekp.geo.plot()``. (:pr:`264`)
 
 - Removed the release-candidate warning from the documentation home page. (:pr:`256`)
@@ -36,7 +48,8 @@ Documentation
 Packaging
 +++++++++
 
-- earthkit-plots now requires ``earthkit-utils>=1.0.4``. (:pr:`259`)
+- earthkit-plots now requires ``earthkit-utils>=1.0.4,<2`` (previously ``~=1.0``).
+  (:pr:`259`, :pr:`279`)
 
 Version 1.0.4
 =============
