@@ -144,7 +144,7 @@ class Source:
         u_units: str | None = None,
         v_units: str | None = None,
     ):
-        self._extractor = _get_extractor(data, metadata)
+        self._extractor = _get_extractor(data, metadata, x=x, y=y, z=z, u=u, v=v, context=context)
         self._x_spec = x
         self._y_spec = y
         self._z_spec = z
@@ -683,7 +683,24 @@ def _is_xarray_backed_earthkit(data: Any) -> bool:
     return "netcdf" in module
 
 
-def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
+def _is_array_like(value: Any) -> bool:
+    """Whether ``value`` is an array of coordinates or values (not a name or ``None``)."""
+    from earthkit.plots.sources.extractors.pandas import is_pandas
+
+    return isinstance(value, (np.ndarray, list, tuple)) or is_pandas(value)
+
+
+def _get_extractor(
+    data: Any,
+    metadata: dict | None = None,
+    *,
+    x=None,
+    y=None,
+    z=None,
+    u=None,
+    v=None,
+    context: PlotContext = PlotContext.CARTESIAN_2D,
+) -> DataExtractor:
     """
     Factory to create appropriate extractor for data type.
 
@@ -693,6 +710,11 @@ def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
         Data object.
     metadata : dict, optional
         Metadata to pass to extractor.
+    x, y, z, u, v : optional
+        The coordinate specifications of the call, used to tell whether a
+        DataFrame names the column to plot.
+    context : PlotContext, optional
+        The plot context of the call.
 
     Returns
     -------
@@ -702,6 +724,15 @@ def _get_extractor(data: Any, metadata: dict | None = None) -> DataExtractor:
     # No data object — coordinate-only call (e.g. line(x=lons, y=lats))
     if data is None:
         return NumpyExtractor(None)
+
+    # Check for pandas types
+    from earthkit.plots.sources.extractors.pandas import PandasExtractor, is_pandas
+
+    # A multi-column DataFrame which names no column to plot is ambiguous. It
+    # is left to the generic (numpy) path below, as before the introduction of
+    # PandasExtractor: one line per column, against the position of the values.
+    if is_pandas(data) and not PandasExtractor.is_ambiguous(data, x, y, z, u, v, context):
+        return PandasExtractor(data, metadata=metadata)
 
     # Check for xarray types
     if data.__class__.__name__ in ("DataArray", "Dataset"):
@@ -825,9 +856,9 @@ def get_source(
         c = kwargs.pop("c", None)
         if c is not None:
             data_obj = c
-        elif isinstance(z, (np.ndarray, list)):
+        elif _is_array_like(z):
             data_obj = z
-        elif not isinstance(x, (np.ndarray, list)) and not isinstance(y, (np.ndarray, list)):
+        elif not _is_array_like(x) and not _is_array_like(y):
             # No positional data and no coordinate arrays — nothing to plot.
             raise ValueError("No data provided to get_source()")
 

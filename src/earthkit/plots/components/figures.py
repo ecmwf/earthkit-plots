@@ -528,6 +528,115 @@ class Figure:
         self.subplots.append(subplot)
         return subplot
 
+    def _add_thermo_diagram(self, cls_name, row, column, **kwargs):
+        import earthkit.plots.thermodynamic as thermodynamic
+
+        row, column = self._determine_row_column(row, column)
+        subplot = getattr(thermodynamic, cls_name)(
+            row=row,
+            column=column,
+            figure=self,
+            chainable=self._chainable,
+            **kwargs,
+        )
+        self.subplots.append(subplot)
+        return subplot
+
+    def add_tephigram(self, row=None, column=None, **kwargs):
+        """
+        Add a :class:`~earthkit.plots.thermodynamic.diagrams.Tephigram` subplot to the figure.
+
+        Parameters
+        ----------
+        row : int, optional
+            The row in which to place the subplot.
+        column : int, optional
+            The column in which to place the subplot.
+        **kwargs :
+            Passed to the :class:`~earthkit.plots.thermodynamic.diagrams.Tephigram`
+            constructor, e.g. ``temperature_range`` and ``pressure_range``.
+
+        Returns
+        -------
+        Tephigram
+
+        Examples
+        --------
+        >>> fig = ekp.Figure(rows=1, columns=2)
+        >>> tephi = fig.add_tephigram(pressure_range=(1050, 100))
+        >>> tephi.temperature(t_profile)
+        >>> fig.show()
+        """
+        return self._add_thermo_diagram("Tephigram", row, column, **kwargs)
+
+    def add_skewt(self, row=None, column=None, **kwargs):
+        """
+        Add a :class:`~earthkit.plots.thermodynamic.diagrams.SkewT` subplot to the figure.
+
+        Parameters
+        ----------
+        row : int, optional
+            The row in which to place the subplot.
+        column : int, optional
+            The column in which to place the subplot.
+        **kwargs :
+            Passed to the :class:`~earthkit.plots.thermodynamic.diagrams.SkewT`
+            constructor, e.g. ``temperature_range``, ``pressure_range`` and ``skew``.
+
+        Returns
+        -------
+        SkewT
+        """
+        return self._add_thermo_diagram("SkewT", row, column, **kwargs)
+
+    def add_emagram(self, row=None, column=None, **kwargs):
+        """
+        Add an :class:`~earthkit.plots.thermodynamic.diagrams.Emagram` subplot to the figure.
+
+        Parameters
+        ----------
+        row : int, optional
+            The row in which to place the subplot.
+        column : int, optional
+            The column in which to place the subplot.
+        **kwargs :
+            Passed to the :class:`~earthkit.plots.thermodynamic.diagrams.Emagram`
+            constructor, e.g. ``temperature_range`` and ``pressure_range``.
+
+        Returns
+        -------
+        Emagram
+        """
+        return self._add_thermo_diagram("Emagram", row, column, **kwargs)
+
+    def add_hodograph(self, row=None, column=None, **kwargs):
+        """
+        Add a :class:`~earthkit.plots.thermodynamic.hodograph.Hodograph` subplot to the figure.
+
+        Parameters
+        ----------
+        row : int, optional
+            The row in which to place the subplot.
+        column : int, optional
+            The column in which to place the subplot.
+        **kwargs :
+            Passed to the :class:`~earthkit.plots.thermodynamic.hodograph.Hodograph`
+            constructor, e.g. ``max_speed`` and ``units``.
+
+        Returns
+        -------
+        Hodograph
+
+        Examples
+        --------
+        >>> fig = ekp.Figure(rows=1, columns=2)
+        >>> skewt = fig.add_skewt()
+        >>> hodo = fig.add_hodograph()
+        >>> hodo.wind(u, v, p=p)
+        >>> fig.show()
+        """
+        return self._add_thermo_diagram("Hodograph", row, column, **kwargs)
+
     def subplot_titles(self, *args, **kwargs):
         """
         Set the titles of all subplots.
@@ -1312,6 +1421,9 @@ class Figure:
         """
         Add gridlines to every :class:`Map` subplot in the figure.
 
+        Subplots which are not maps (e.g. thermodynamic diagrams, hodographs
+        or timeseries) are skipped, and do not affect which maps are labelled.
+
         Parameters
         ----------
         sharex : bool, optional
@@ -1322,25 +1434,28 @@ class Figure:
         kwargs : dict, optional
             Additional keyword arguments to pass to the :meth:`Map.gridlines` method.
         """
+        from earthkit.plots.components.maps import Map
+
+        maps = [sp for sp in self.subplots if isinstance(sp, Map)]
+        if not maps:
+            return self if self._chainable else None
         draw_labels = kwargs.pop("draw_labels", ["left", "bottom"])
         if draw_labels is True:
             draw_labels = ["left", "right", "bottom", "top"]
-        for subplot in self.subplots:
+        for subplot in maps:
             if draw_labels:
                 subplot_draw_labels = [item for item in draw_labels]
                 if sharex and all(
-                    sp.domain == subplot.domain for sp in [s for s in self.subplots if s.column == subplot.column]
+                    sp.domain == subplot.domain for sp in [s for s in maps if s.column == subplot.column]
                 ):
                     if "top" in draw_labels and subplot.row != 0:
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "top"]
-                    if "bottom" in draw_labels and subplot.row != max(sp.row for sp in self.subplots):
+                    if "bottom" in draw_labels and subplot.row != max(sp.row for sp in maps):
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "bottom"]
-                if sharey and all(
-                    sp.domain == subplot.domain for sp in [s for s in self.subplots if s.row == subplot.row]
-                ):
+                if sharey and all(sp.domain == subplot.domain for sp in [s for s in maps if s.row == subplot.row]):
                     if "left" in draw_labels and subplot.column != 0:
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "left"]
-                    if "right" in draw_labels and subplot.column != max(sp.column for sp in self.subplots):
+                    if "right" in draw_labels and subplot.column != max(sp.column for sp in maps):
                         subplot_draw_labels = [loc for loc in subplot_draw_labels if loc != "right"]
             else:
                 subplot_draw_labels = False
@@ -1572,6 +1687,7 @@ class Figure:
         for subplot in self.subplots:
             if isinstance(subplot, TimeSeries):
                 subplot._apply_tight_time_axis()
+            subplot._pre_render()
 
     def show(self, *args, **kwargs):
         """
