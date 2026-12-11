@@ -15,7 +15,7 @@
 
 import numpy as np
 
-from earthkit.plots.metadata.formatters import TimeFormatter, format_month
+from earthkit.plots.metadata.formatters import TimeFormatter, format_month, time_range_start
 from earthkit.plots.utils.string_utils import (
     list_to_human,
     magnitude_string_from_components,
@@ -137,6 +137,13 @@ DEFAULT_FORECAST_TITLE = (
     "Valid time: {valid_time:%H:%M} on {valid_time:%Y-%m-%d} (T+{lead_time})"
 )
 
+#: Default title for forecast plots of fields valid over a time range.
+DEFAULT_FORECAST_RANGE_TITLE = (
+    "{variable_name}\n"
+    "Base time: {base_time:%H:%M} on {base_time:%Y-%m-%d}   "
+    "Valid time: {valid_time:%H:%M} on {valid_time:%Y-%m-%d} (T+{start_lead_time} to T+{lead_time})"
+)
+
 #: Default title for analysis plots (with time).
 DEFAULT_ANALYSIS_TITLE = "{variable_name} at {valid_time:%H:%M} on {valid_time:%Y-%m-%d}"
 
@@ -148,6 +155,7 @@ TIME_KEYS = [
     "base_time",
     "valid_time",
     "lead_time",
+    "start_lead_time",
     "time",
     "utc_offset",
     "time.valid_datetime",
@@ -206,9 +214,106 @@ def default_label(data):
     """
     if data.metadata("type") == "an":
         format_string = DEFAULT_ANALYSIS_TITLE
+    elif time_range_start(data) is not None:
+        format_string = DEFAULT_FORECAST_RANGE_TITLE
     else:
         format_string = DEFAULT_FORECAST_TITLE
     return format_string
+
+
+CHEM_NAME_KEYS = ["chemName", "parameter.chem_long_name", "GRIB_chemName"]
+_MISSING_CHEM_VALUES = {"", "unknown", "missing"}
+
+
+def _collapse(value):
+    """Collapse a list/tuple of equal non-None values to one value, else None."""
+    if isinstance(value, (list, tuple)):
+        unique = {v for v in value if v is not None}
+        return unique.pop() if len(unique) == 1 else None
+    return value
+
+
+def _chem_name(search):
+    """Find a usable chemical constituent name via ``search``, or None."""
+    for key in CHEM_NAME_KEYS:
+        try:
+            value = search(key, None)
+        except Exception:
+            continue
+        value = _collapse(value)
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if value.lower() not in _MISSING_CHEM_VALUES:
+            return value
+    return None
+
+
+def _append_chem_name(label, search):
+    """Append " of {chemName}" to a variable name label if a chem name exists."""
+    chem = _chem_name(search)
+    if chem is None or chem.lower() in label.lower():
+        return label
+    if len(chem) > 1 and chem[1].islower():
+        chem = chem[0].lower() + chem[1:]
+    return f"{label} of {chem}"
+
+
+WAVE_FREQUENCY_KEYS = ["parameter.wave_frequency", "wave_frequency"]
+WAVE_DIRECTION_KEYS = ["parameter.wave_direction", "wave_direction"]
+
+
+def _first_float(search, keys):
+    """Return the first usable numeric value for ``keys`` via ``search``, or None."""
+    for key in keys:
+        try:
+            value = _collapse(search(key, None))
+            if value is None or isinstance(value, (str, bool)):
+                continue
+            value = float(value)
+        except Exception:
+            continue
+        if value == value:  # not NaN
+            return value
+    return None
+
+
+def _append_wave_spectra(label, search):
+    """Append ", {f} Hz, {d}°" if both wave frequency and direction exist."""
+    freq = _first_float(search, WAVE_FREQUENCY_KEYS)
+    direction = _first_float(search, WAVE_DIRECTION_KEYS)
+    if freq is None or direction is None:
+        return label
+    return f"{label}, {freq:g} Hz, {direction:g}\N{DEGREE SIGN}"
+
+
+#: Keys giving the level type, and the values of those keys for numbered
+#: layers (GRIB typeOfLevel / earthkit-data vertical.level_type).
+LEVEL_TYPE_KEYS = ["typeOfLevel", "vertical.level_type"]
+LAYER_LEVEL_TYPES = {"soilLayer", "soil_layer", "seaIceLayer", "sea_ice_layer"}
+
+
+def _append_layer_level(label, search):
+    """Append " level {n}" for numbered layer data, e.g. "Soil temperature level 2".
+
+    In GRIB2, layered parameters such as soil or sea ice temperature are
+    encoded once with the layer number in the level metadata, rather than as
+    one parameter per level (e.g. "Soil temperature level 2" in GRIB1).
+    """
+    level_type = None
+    for key in LEVEL_TYPE_KEYS:
+        try:
+            level_type = _collapse(search(key, None))
+        except Exception:
+            continue
+        if level_type is not None:
+            break
+    if level_type not in LAYER_LEVEL_TYPES or "level" in label.lower():
+        return label
+    level = _first_float(search, ["level", "vertical.level"])
+    if level is None:
+        return label
+    return f"{label} level {level:g}"
 
 
 def extract(data, attr, default=None, issue_warnings=True, axis=None):
@@ -294,6 +399,11 @@ def extract(data, attr, default=None, issue_warnings=True, axis=None):
                 label = [lab.replace("_", " ") if isinstance(lab, str) else lab for lab in label]
             elif isinstance(label, str):
                 label = label.replace("_", " ")
+
+        if attr == "variable_name" and axis is None and isinstance(label, str) and label:
+            label = _append_layer_level(label, search)
+            label = _append_chem_name(label, search)
+            label = _append_wave_spectra(label, search)
 
     if label is None:
         label = default

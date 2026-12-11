@@ -328,3 +328,34 @@ def test_FigureFormatter_non_numeric_conversion():
     # Non-numeric conversion should be applied to all values
     result = formatter.convert_field(["test", "value"], "u")
     assert result == ["TEST", "VALUE"]
+
+
+def test_LayerFormatter_units_label_used_verbatim():
+    import numpy as np
+    import xarray as xr
+
+    import earthkit.plots as ekp
+    from earthkit.plots.styles import Style
+
+    data = xr.DataArray(
+        np.ones((3, 4)) * 1e-3,
+        dims=["latitude", "longitude"],
+        coords={"latitude": [-10, 0, 10], "longitude": [0, 10, 20, 30]},
+        attrs={"units": "m"},
+    )
+    style = Style(levels=[0, 1, 2], units="m", scale_factor=1000, units_label=r"$10^{-3}\,m$")
+    chart = ekp.Map()
+    chart.pcolormesh(data, style=style)
+    label = chart.layers[0].format_string("{units}")
+    assert label == r"$10^{-3}\,m$"
+
+
+def test_TimeFormatter_lead_time_from_multi_field_step():
+    # Vector sources (u/v pairs) carry one step per field
+    times = [{"time.step": [timedelta(hours=12), timedelta(hours=12)]}]
+    assert formatters.TimeFormatter(times).lead_time == [timedelta(hours=12)]
+
+
+def test_TimeFormatter_lead_time_zero_step():
+    times = [{"lead_time": timedelta(0), "time.step": timedelta(hours=6)}]
+    assert formatters.TimeFormatter(times).lead_time == [timedelta(0)]
