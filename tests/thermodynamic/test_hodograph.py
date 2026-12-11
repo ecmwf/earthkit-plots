@@ -357,9 +357,10 @@ def test_hodograph_knots_metadata_in_knots_hodograph():
     np.testing.assert_allclose(line.get_xdata(), U * KT)
 
 
-def test_hodograph_explicit_units_override_metadata():
+def test_hodograph_units_with_metadata_are_a_target():
+    # The metadata give the units of the data; the hodograph draws in its own units
     (line,) = Hodograph().wind(_da(U, "kt", "u"), _da(V, "kt", "v"), p=P, units="m/s")
-    np.testing.assert_allclose(line.get_xdata(), U)
+    np.testing.assert_allclose(line.get_xdata(), U / KT)
 
 
 def test_hodograph_pandas_attrs_units():
@@ -369,9 +370,10 @@ def test_hodograph_pandas_attrs_units():
     np.testing.assert_allclose(line.get_xdata(), U / KT)
 
 
-def test_hodograph_mismatched_units_raises():
-    with pytest.raises(ValueError, match="different units"):
-        Hodograph().wind(_da(U, "kt", "u"), _da(V, "m/s", "v"), p=P)
+def test_hodograph_mismatched_units_converts_each_component():
+    (line,) = Hodograph().wind(_da(U, "kt", "u"), _da(V, "m/s", "v"), p=P)
+    np.testing.assert_allclose(line.get_xdata(), U / KT)
+    np.testing.assert_allclose(line.get_ydata(), V)
 
 
 def test_empty_hodograph_in_figure_draws_rings(tmp_path):

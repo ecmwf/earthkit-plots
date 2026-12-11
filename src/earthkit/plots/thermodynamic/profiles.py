@@ -82,11 +82,16 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
         How the values are converted: temperatures to °C, relative humidities
         to percent (fractions are recognised from their units).
     units : str, optional
-        Units of the values. Read from ``attrs["units"]`` when not given;
-        temperatures default to °C; values above 100 °C trigger a warning.
+        For values with units in ``attrs["units"]``, the units to convert them
+        to (temperatures are plotted in °C whatever they are, so they are only
+        checked to be temperature units). For values without, their units;
+        temperatures default to °C, and values above 100 °C trigger a warning.
+        For relative humidities, the units of the values, overriding
+        ``attrs["units"]``.
     p_units : str
-        Units of the pressure when ``attrs["units"]`` does not give them. Default hPa;
-        pressures above 1500 hPa trigger a warning.
+        Units of the pressure when ``attrs["units"]`` does not give them, else
+        the units to convert it to (it is returned in hPa whatever they are).
+        Default hPa; pressures above 1500 hPa trigger a warning.
     dropna : bool
         Drop the levels where the value or the pressure is missing (default).
         Callers combining several profiles disable it and drop the levels
@@ -138,7 +143,7 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
                     f"p has the same name as the data column {p_name!r}; rename the pressure Series or pass column=..."
                 )
         frame[p_name] = values
-        units_map[p_name] = (_pandas_units(p, p.name) if is_pandas(p) else None) or p_units
+        units_map[p_name] = _pandas_units(p, p.name) if is_pandas(p) else None
     elif frame.index.name is not None:
         p_name = frame.index.name
         frame = frame.reset_index()
@@ -155,14 +160,17 @@ def pandas_profile(data, column=None, p=None, kind="temperature", units=None, p_
         raise ValueError(f"Column {column!r} not found; available columns are {list(frame.columns)}")
 
     values = frame[column].to_numpy(dtype=float)
-    pressure = pressure_to_hpa(frame[p_name].to_numpy(dtype=float), units_map.get(p_name) or p_units)
-    value_units = units or units_map.get(column)
+    pressure = pressure_hpa(frame[p_name].to_numpy(dtype=float), units_map.get(p_name), p_units)
+    found = units_map.get(column)
     if kind == "temperature":
-        values = temperature_to_celsius(values, value_units or "celsius")
+        values = to_celsius(values, found, units)
         value_units = "celsius"
     elif kind == "relative_humidity":
-        values = relative_humidity_to_percent(values, value_units)
+        # relative_humidity_units override the metadata, often wrong for humidities
+        values = relative_humidity_to_percent(values, units or found)
         value_units = "%"
+    else:
+        value_units = found or units
 
     frame[column] = values
     frame[p_name] = pressure
@@ -188,6 +196,69 @@ def _units(obj):
     return str(getattr(obj, "attrs", {}).get("units", "")).strip()
 
 
+def _key(units):
+    return str(units).replace(" ", "").lower()
+
+
+def convert(values, source, target):
+    """
+    Convert ``values`` from ``source`` to ``target`` units with pint.
+
+    Used for the units missing from the tables of this module (e.g. ``degF``,
+    ``mph``, ``g kg-1``). Raises a :class:`ValueError` when the units are
+    unknown or incompatible.
+    """
+    from earthkit.plots.metadata.units import convert as _convert
+
+    try:
+        return np.asarray(_convert(np.asarray(values, dtype=float), source, target), dtype=float)
+    except Exception as exc:  # pint raises various errors for unknown units
+        raise ValueError(f"Cannot convert {source!r} to {target!r}") from exc
+
+
+def source_units(found, units, default):
+    """
+    The units of input data, following the ``units`` rule of the diagrams.
+
+    For data with units metadata (``found``), the metadata give the units of
+    the data and ``units`` is a conversion target. For data without, ``units``
+    gives the units of the data, defaulting to ``default``.
+
+    Returns
+    -------
+    units : str
+        The units of the data.
+    from_metadata : bool
+        Whether they come from the metadata.
+    """
+    if found:
+        return found, True
+    return (units if units is not None else default), False
+
+
+def to_target(values, found, units):
+    """
+    Values in ``units``, following the ``units`` rule (see :func:`source_units`).
+
+    Values with units metadata (``found``) are converted to ``units`` when
+    given; values without are taken to be in ``units`` already.
+    """
+    if found and units is not None:
+        try:
+            return convert(values, found, units)
+        except ValueError:
+            raise ValueError(
+                f"Cannot convert the data from {found!r} (their units metadata) to units={units!r}"
+            ) from None
+    return np.asarray(values, dtype=float)
+
+
+def _fix_hint(from_metadata, argument):
+    return (
+        "Check the units attribute of the data." if from_metadata else f"Pass {argument} (or set the units attribute)."
+    )
+
+
 #: Pressures above this (hPa) are taken to be mislabelled Pa.
 _MAX_PLAUSIBLE_HPA = 1500.0
 #: Temperatures above this (°C) are taken to be mislabelled kelvin.
@@ -204,44 +275,111 @@ def _warn_implausible(message):
     warnings.warn(message, UserWarning, stacklevel=level + 1)
 
 
-def pressure_to_hpa(p, units="hPa"):
+def pressure_to_hpa(p, units="hPa", from_metadata=False):
     """
     Convert pressure values in ``units`` to hPa.
 
-    Warns, without altering the values, when the result exceeds 1500 hPa,
-    which usually means the units were not given as Pa.
+    Units other than hPa, Pa and kPa (and their spellings) are converted with
+    pint, e.g. ``"millibars"``. Warns, without altering the values, when the
+    result exceeds 1500 hPa, which usually means the units were not given as
+    Pa; ``from_metadata`` says whether ``units`` come from the data's
+    metadata, to word the warning.
     """
-    key = str(units).replace(" ", "").lower()
-    if key not in _PRESSURE_FACTORS:
-        raise ValueError(f"Unsupported pressure units {units!r}; expected one of hPa, Pa, kPa")
-    hpa = np.asarray(p, dtype=float) * _PRESSURE_FACTORS[key]
+    key = _key(units)
+    if key in _PRESSURE_FACTORS:
+        hpa = np.asarray(p, dtype=float) * _PRESSURE_FACTORS[key]
+    else:
+        try:
+            hpa = convert(p, units, "hPa")
+        except ValueError:
+            raise ValueError(
+                f"Unsupported pressure units {units!r}; expected pressure units such as hPa or Pa"
+            ) from None
     finite = hpa[np.isfinite(hpa)]
     if finite.size and finite.max() > _MAX_PLAUSIBLE_HPA:
         _warn_implausible(
             f"Pressures up to {finite.max():.0f} hPa are implausible; are they in Pa? "
-            "Pass p_units='Pa' (or set the units attribute)."
+            + _fix_hint(from_metadata, "p_units='Pa'")
         )
     return hpa
 
 
-def temperature_to_celsius(t, units="celsius"):
+def temperature_to_celsius(t, units="celsius", from_metadata=False):
     """
     Convert temperature values in ``units`` to °C.
 
-    Warns, without altering the values, when the result exceeds 100 °C,
-    which usually means the units were not given as K.
+    Units other than K and °C (and their spellings) are converted with pint,
+    e.g. ``"degF"``. Warns, without altering the values, when the result
+    exceeds 100 °C, which usually means the units were not given as K;
+    ``from_metadata`` says whether ``units`` come from the data's metadata,
+    to word the warning.
     """
-    key = str(units).replace(" ", "").lower()
-    if key not in _TEMPERATURE_OFFSETS:
-        raise ValueError(f"Unsupported temperature units {units!r}; expected K or celsius")
-    celsius = np.asarray(t, dtype=float) + _TEMPERATURE_OFFSETS[key]
+    key = _key(units)
+    if key in _TEMPERATURE_OFFSETS:
+        celsius = np.asarray(t, dtype=float) + _TEMPERATURE_OFFSETS[key]
+    else:
+        try:
+            celsius = convert(t, units, "celsius")
+        except ValueError:
+            raise ValueError(
+                f"Unsupported temperature units {units!r}; expected temperature units such as K or celsius"
+            ) from None
     finite = celsius[np.isfinite(celsius)]
     if finite.size and finite.max() > _MAX_PLAUSIBLE_CELSIUS:
         _warn_implausible(
             f"Temperatures up to {finite.max():.0f} °C are implausible; are they in kelvin? "
-            "Pass units='K' (or set the units attribute)."
+            + _fix_hint(from_metadata, "units='K'")
         )
     return celsius
+
+
+def check_target(units, to_base, kind, argument="units"):
+    """
+    Check that the conversion target ``units`` are ``kind`` units (e.g. temperature).
+
+    ``to_base`` converts values in some units to the base units of ``kind``
+    (e.g. :func:`temperature_to_celsius`). ``None`` passes.
+    """
+    if units is None:
+        return
+    try:
+        to_base(np.zeros(1), units)
+    except ValueError:
+        raise ValueError(
+            f"{argument}={units!r} are not {kind} units. The data have units metadata, so {argument} "
+            "is the units to convert them to."
+        ) from None
+
+
+def check_temperature_target(units, argument="units"):
+    """Check that ``units`` are temperature units (see :func:`check_target`)."""
+    check_target(units, temperature_to_celsius, "temperature", argument)
+
+
+def check_pressure_target(units, argument="p_units"):
+    """Check that ``units`` are pressure units (see :func:`check_target`)."""
+    check_target(units, pressure_to_hpa, "pressure", argument)
+
+
+def to_celsius(values, found, units):
+    """
+    Temperatures in °C, following the ``units`` rule (see :func:`source_units`).
+
+    ``found`` are the units in the metadata of the data (``None`` or empty when
+    there are none) and ``units`` those given by the caller.
+    """
+    source, from_metadata = source_units(found, units, "celsius")
+    if from_metadata:
+        check_temperature_target(units)
+    return temperature_to_celsius(values, source, from_metadata=from_metadata)
+
+
+def pressure_hpa(values, found, p_units):
+    """Pressures in hPa, following the ``units`` rule (see :func:`to_celsius`)."""
+    source, from_metadata = source_units(found, p_units, "hPa")
+    if from_metadata:
+        check_pressure_target(p_units)
+    return pressure_to_hpa(values, source, from_metadata=from_metadata)
 
 
 _RH_PERCENT_UNITS = {"%", "percent", "pct"}
@@ -305,18 +443,18 @@ def find_pressure_coord(data):
     )
 
 
-def pressure_units(data, name):
+def pressure_units(data, name, default="hPa"):
     """
-    Units of the pressure coordinate ``name``.
+    Units of the pressure coordinate ``name``, and whether they come from its metadata.
 
     Taken from its ``units`` attribute; when unset, ``isobaricInPa`` and ``plev``
-    (CF/CMIP) are taken as Pa and any other name as hPa.
+    (CF/CMIP) are taken as Pa and any other name as ``default``.
     """
     units = _units(data.coords[name])
     if units:
-        return units
+        return units, True
     # GRIB-style names imply the units
-    return "Pa" if name in ("isobaricInPa", "plev") else "hPa"
+    return ("Pa" if name in ("isobaricInPa", "plev") else default), False
 
 
 def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=None, dropna=True):
@@ -334,13 +472,18 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         How the values are converted: temperatures to °C; humidities are
         returned as they are.
     units : str, optional
-        Units of ``data``. Read from the ``units`` attribute of xarray objects;
-        for plain arrays temperatures default to °C and relative humidities
-        to %. Implausible magnitudes
-        (above 100 °C) trigger a warning.
+        Follows the ``units`` rule of the diagrams (see :func:`source_units`):
+        for data with units metadata (the ``units`` attribute of xarray
+        objects, ``attrs["units"]`` of pandas objects), the units to convert
+        them to, checked to be temperature units as temperatures are returned
+        in °C; for data without, their units, temperatures defaulting to °C.
+        Implausible magnitudes (above 100 °C) trigger a warning. For relative
+        humidities, the units of the values (default %), overriding the metadata.
     p_units : str
-        Units of ``p`` when it is a plain array. Default hPa; pressures above
-        1500 hPa trigger a warning.
+        Units of the pressure when it has no units metadata (a plain array, or a
+        pressure coordinate without a ``units`` attribute), else the units to
+        convert it to, checked to be pressure units. Default hPa; pressures
+        above 1500 hPa trigger a warning.
     column : str, optional
         For a pandas DataFrame, the column holding the values; ``p`` may then
         be a column name too. See :func:`pandas_profile`.
@@ -369,19 +512,20 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
     if is_xarray(data):
         if p is None:
             name = find_pressure_coord(data)
-            p_hpa = pressure_to_hpa(data.coords[name].values, pressure_units(data, name))
+            coord_units, from_metadata = pressure_units(data, name, default=p_units)
+            if from_metadata:
+                check_pressure_target(p_units)
+            p_hpa = pressure_to_hpa(data.coords[name].values, coord_units, from_metadata=from_metadata)
             values = data.transpose(name, ...).values if data.ndim > 1 else data.values
         else:
             values = data.values
             p_hpa = _pressure_values(p, p_units)
-        units = units or _units(data) or None
     else:
         if p is None:
             raise ValueError("p must be given when the profile is not an xarray object")
-        if units is None and kind == "relative_humidity" and is_pandas(data):
-            units = _pandas_units(data, data.name)
         values = np.asarray(data, dtype=float)
         p_hpa = _pressure_values(p, p_units)
+    found = _object_units(data)
 
     values = np.asarray(values, dtype=float)
     p_hpa = np.asarray(p_hpa, dtype=float)
@@ -391,9 +535,10 @@ def extract(data, p=None, kind="temperature", units=None, p_units="hPa", column=
         )
 
     if kind == "temperature":
-        values = temperature_to_celsius(values, units or "celsius")
+        values = to_celsius(values, found, units)
     elif kind == "relative_humidity":
-        values = relative_humidity_to_percent(values, units)
+        # relative_humidity_units override the metadata, often wrong for humidities
+        values = relative_humidity_to_percent(values, units or found)
 
     if dropna:
         p_hpa, values = joint_finite(p_hpa, values)
@@ -439,9 +584,8 @@ def extract_pair(a, b, *, names=("lower", "upper"), kw_a=None, kw_b=None, **kw):
 
 
 def _pressure_values(p, p_units):
-    if is_xarray(p):
-        return pressure_to_hpa(p.values, _units(p) or p_units)
-    return pressure_to_hpa(p, p_units)
+    values = p.values if is_xarray(p) else p.to_numpy(dtype=float) if is_pandas(p) else p
+    return pressure_hpa(values, _object_units(p), p_units)
 
 
 def dewpoint_from_specific_humidity(q, p):
@@ -484,44 +628,66 @@ def normalise_wind_units(units):
         return "knots"
     raise ValueError(
         f"Unsupported wind units {units!r}; expected 'm/s' (also 'm s-1', 'm s**-1', 'm s^-1', ...) "
-        "or 'knots' (also 'kt', 'kts', 'kn'). Pass units=... to override the units found in the data."
+        "or 'knots' (also 'kt', 'kts', 'kn')."
     )
 
 
-def _wind_units(*found, units=None):
+def _wind_sources(found, units):
     """
-    Units of the input wind: ``units`` if given, else the metadata ``found``, else m/s.
+    Units of each wind input, following the ``units`` rule (see :func:`source_units`).
 
-    ``found`` holds the units of the wind inputs (``None`` or empty when unknown).
-    They must agree once normalised.
+    ``found`` holds the units in the metadata of each input (``None`` or empty
+    when unknown). An input without metadata is in ``units`` if given, else in
+    the units of the other inputs (e.g. a ``v`` with no units beside a ``u`` in
+    knots), else in m/s. ``units`` given with metadata are a conversion target,
+    and are checked to be speed units.
     """
-    if units:
-        return normalise_wind_units(units)
-    normalised = {normalise_wind_units(u) for u in found if u}
-    if len(normalised) > 1:
-        raise ValueError(
-            f"The wind components have different units ({', '.join(str(u) for u in found if u)}); "
-            "pass units=... to say which units to use"
-        )
-    return normalised.pop() if normalised else "m/s"
+    known = [f for f in found if f]
+    if known and units is not None:
+        try:
+            wind_to(np.zeros(1), units)
+        except ValueError:
+            raise ValueError(
+                f"units={units!r} are not speed units. The data have units metadata, so units is "
+                "the units to convert them to."
+            ) from None
+    default = units if units is not None else known[0] if known else "m/s"
+    return [(f, True) if f else (default, False) for f in found]
+
+
+def wind_to(values, units, knots=False, from_metadata=False):
+    """
+    Convert wind speeds or components in ``units`` to m/s, or knots if ``knots``.
+
+    m/s and knots (in their usual spellings) are converted exactly, any other
+    speed units (e.g. ``"km/h"``, ``"mph"``) with pint.
+    """
+    values = np.asarray(values, dtype=float)
+    target = "knots" if knots else "m/s"
+    try:
+        source = normalise_wind_units(units)
+    except ValueError:
+        try:
+            ms = convert(values, units, "m/s")
+        except ValueError:
+            hint = " Check the units attribute of the data." if from_metadata else " Pass units=... with speed units."
+            raise ValueError(
+                f"Unsupported wind units {units!r}; expected speed units such as 'm/s' or 'knots' "
+                f"(also 'kt', 'm s-1', ...).{hint}"
+            ) from None
+        return ms * KNOTS_PER_MS if knots else ms
+    if source == target:
+        return values
+    return values * KNOTS_PER_MS if knots else values / KNOTS_PER_MS
 
 
 def _object_units(obj):
-    """Units of a wind input (xarray or pandas object, or plain values) from its metadata, or None."""
-    if obj is None or isinstance(obj, str):
+    """Units of a profile input (xarray object, pandas Series, or plain values) from its metadata, or None."""
+    if obj is None or isinstance(obj, str) or type(obj).__name__ == "DataFrame":
         return None
     if is_pandas(obj):
         return _pandas_units(obj, getattr(obj, "name", None)) or None
     return _units(obj) or None
-
-
-def _convert_wind(u, v, units, knots):
-    units = normalise_wind_units(units)
-    if knots and units == "m/s":
-        return u * KNOTS_PER_MS, v * KNOTS_PER_MS
-    if not knots and units == "knots":
-        return u / KNOTS_PER_MS, v / KNOTS_PER_MS
-    return u, v
 
 
 def pandas_wind(
@@ -546,10 +712,12 @@ def pandas_wind(
         index of ``data`` when it is named.
     p_units : str
         Units of the pressure when ``attrs["units"]`` does not give them. Default hPa.
-    units : {"m/s", "knots"}, optional
-        Units of the input wind (not a conversion target): 'm/s' or 'knots' (common
-        spellings such as 'm s-1' and 'kt' are accepted). Default: read from the
-        data's metadata, else m/s.
+    units : str, optional
+        For wind without units metadata, its units: 'm/s' (default) or 'knots'
+        (common spellings such as 'm s-1' and 'kt' are accepted), or other speed
+        units such as 'km/h'. For wind with units metadata, the units to convert
+        it to, which must be speed units: the components are returned in m/s or
+        knots (see ``knots``) whatever they are.
     knots : bool
         Return the components in knots rather than m/s.
     dropna : bool
@@ -597,20 +765,22 @@ def pandas_wind(
         return _object_units(spec)
 
     if u is not None and v is not None:
-        units = _wind_units(_spec_units(u), _spec_units(v), units=units)
-        u_values, v_values = _values(u, "u"), _values(v, "v")
+        (u_units, u_meta), (v_units, v_meta) = _wind_sources([_spec_units(u), _spec_units(v)], units)
+        u_values = wind_to(_values(u, "u"), u_units, knots, from_metadata=u_meta)
+        v_values = wind_to(_values(v, "v"), v_units, knots, from_metadata=v_meta)
     elif speed is not None and direction is not None:
-        units = _wind_units(_spec_units(speed), units=units)
+        ((speed_units, speed_meta),) = _wind_sources([_spec_units(speed)], units)
         wind = wind_backend()
 
-        u_values, v_values = wind.polar_to_xy(_values(speed, "speed"), _values(direction, "direction"))
+        speed_values = wind_to(_values(speed, "speed"), speed_units, knots, from_metadata=speed_meta)
+        u_values, v_values = wind.polar_to_xy(speed_values, _values(direction, "direction"))
     else:
         raise ValueError("Provide u and v, or speed and direction")
-    u_values, v_values = _convert_wind(np.asarray(u_values), np.asarray(v_values), units, knots)
 
-    frame["u"] = u_values
-    frame["v"] = v_values
-    frame[p_name] = pressure_to_hpa(frame[p_name].to_numpy(dtype=float), units_map.get(p_name) or p_units)
+    frame["u"] = np.asarray(u_values, dtype=float)
+    frame["v"] = np.asarray(v_values, dtype=float)
+    p_found = units_map.get(p_name) or (_object_units(p) if p is not None and not isinstance(p, str) else None)
+    frame[p_name] = pressure_hpa(frame[p_name].to_numpy(dtype=float), p_found, p_units)
     if dropna:
         ok = np.isfinite(frame[[p_name, "u", "v"]].to_numpy(dtype=float)).all(axis=1)
         frame = frame[ok]
@@ -636,10 +806,12 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         wind blows from), used instead of ``u`` and ``v``.
     p_units : str
         Units of ``p`` when it is a plain array. Default hPa.
-    units : {"m/s", "knots"}, optional
-        Units of the input wind (not a conversion target): 'm/s' or 'knots' (common
-        spellings such as 'm s-1' and 'kt' are accepted). Default: read from the
-        data's metadata, else m/s.
+    units : str, optional
+        For wind without units metadata, its units: 'm/s' (default) or 'knots'
+        (common spellings such as 'm s-1' and 'kt' are accepted), or other speed
+        units such as 'km/h'. For wind with units metadata, the units to convert
+        it to, which must be speed units: the components are returned in m/s or
+        knots (see ``knots``) whatever they are.
     knots : bool
         Return the components in knots (as usual for barbs) rather than m/s.
 
@@ -649,15 +821,18 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         The components and the pressure (hPa), ordered from the bottom up.
     """
     if u is not None and v is not None:
-        units = _wind_units(_object_units(u), _object_units(v), units=units)
+        (u_units, u_meta), (v_units, v_meta) = _wind_sources([_object_units(u), _object_units(v)], units)
         u, p_hpa = extract(u, p=p, kind="raw", p_units=p_units, dropna=False)
         v, p_v = extract(v, p=p, kind="raw", p_units=p_units, dropna=False)
+        u = wind_to(u, u_units, knots, from_metadata=u_meta)
+        v = wind_to(v, v_units, knots, from_metadata=v_meta)
     elif speed is not None and direction is not None:
-        units = _wind_units(_object_units(speed), units=units)
+        ((speed_units, speed_meta),) = _wind_sources([_object_units(speed)], units)
         wind = wind_backend()
 
         speed, p_hpa = extract(speed, p=p, kind="raw", p_units=p_units, dropna=False)
         direction, p_v = extract(direction, p=p, kind="raw", p_units=p_units, dropna=False)
+        speed = wind_to(speed, speed_units, knots, from_metadata=speed_meta)
         u, v = wind.polar_to_xy(speed, direction)
     else:
         raise ValueError("Provide u and v, or speed and direction")
@@ -665,5 +840,33 @@ def wind_components(u=None, v=None, p=None, speed=None, direction=None, p_units=
         raise ValueError("The wind components must be on the same pressure levels")
 
     p_hpa, u, v = joint_finite(p_hpa, u, v)
-    u, v = _convert_wind(u, v, units, knots)
     return u, v, p_hpa
+
+
+def wind_profile(data=None, u=None, v=None, p=None, speed=None, direction=None, p_units="hPa", units=None, knots=True):
+    """
+    Extract a wind profile as ``(u, v, p)`` arrays, from a DataFrame or from arrays.
+
+    With ``data``, a pandas DataFrame, ``u``, ``v`` (or ``speed``,
+    ``direction``) and ``p`` name its columns or give values, see
+    :func:`pandas_wind`; else they are the profiles, see
+    :func:`wind_components`. The components are returned in knots if
+    ``knots``, else in m/s, and the pressure in hPa, from the bottom up.
+    """
+    if data is None:
+        if type(u).__name__ == "DataFrame" or type(speed).__name__ == "DataFrame":
+            raise TypeError(
+                "Give a DataFrame as data=df, with its wind columns named by u= and v= "
+                "(or speed= and direction=), and the pressure by p="
+            )
+        return wind_components(
+            u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
+        )
+    if type(data).__name__ != "DataFrame":
+        raise TypeError("data must be a pandas DataFrame, with the wind components given as column names")
+    frame = pandas_wind(
+        data, u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
+    )
+    p_hpa = frame.index.to_numpy(dtype=float)
+    order = np.argsort(-p_hpa, kind="stable")
+    return frame["u"].to_numpy(dtype=float)[order], frame["v"].to_numpy(dtype=float)[order], p_hpa[order]

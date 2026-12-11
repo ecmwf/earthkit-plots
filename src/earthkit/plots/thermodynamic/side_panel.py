@@ -36,8 +36,29 @@ from earthkit.plots.thermodynamic.ticks import format_number
 #: Default colour of the lines and bands of a side panel.
 PANEL_COLOR = "#0060ff"
 
-#: Default colour of wind barbs (on the diagram and in a side panel).
+#: Default colour of wind barbs and arrows (on the diagram and in a side panel).
 WIND_COLOR = "#1a6b1a"
+
+
+#: Speed (knots) drawn as an arrow one inch long by ``quiver``.
+QUIVER_KNOTS_PER_INCH = 125.0
+
+
+def wind_style(method, kwargs, knots=True):
+    """The style of a column of wind ``"barbs"`` or ``"quiver"`` arrows, updated by ``kwargs``."""
+    if method == "barbs":
+        base = {"length": 6, "linewidth": 0.8}
+    else:
+        # Arrows centred on the column, like barbs on their staff
+        # Shafts sized in inches too, else they vanish in a narrow panel; and
+        # out of constrained layout, which cannot size unclipped arrows
+        base = {"pivot": "middle", "units": "inches", "width": 0.02, "in_layout": False}
+        if "scale" not in kwargs and "scale_units" not in kwargs:
+            # The same length for the same wind on the diagram and in a narrow
+            # panel (matplotlib scales arrows to the width of the axes)
+            base["scale_units"] = "inches"
+            base["scale"] = QUIVER_KNOTS_PER_INCH if knots else QUIVER_KNOTS_PER_INCH / profiles.KNOTS_PER_MS
+    return {**base, "color": WIND_COLOR, "zorder": 3, "clip_on": False, **kwargs}
 
 
 class SidePanel:
@@ -154,21 +175,26 @@ class SidePanel:
     # Plotting
     # ------------------------------------------------------------------
 
-    def line(self, data, p=None, p_units="hPa", **kwargs):
+    def line(self, data, p=None, p_units="hPa", units=None, **kwargs):
         """
         Plot a profile.
 
         Parameters
         ----------
-        data : xarray.DataArray or array-like
-            The profile, e.g. the dewpoint depression. The values are plotted
-            as they are, in their own units.
+        data : xarray.DataArray, pandas.Series or array-like
+            The profile, e.g. the dewpoint depression.
         p : xarray.DataArray or array-like, optional
             Pressure of the profile, required when ``data`` is a plain array.
             Taken from the pressure coordinate of xarray objects.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``;
-            pressures above 1500 hPa trigger a warning.
+            Units of the pressure when it has no units metadata. Default
+            ``"hPa"``; pressures above 1500 hPa trigger a warning.
+        units : str, optional
+            The units to plot the profile in. Data with units metadata (the
+            ``units`` attribute of xarray objects, ``attrs["units"]`` of pandas
+            objects) are converted to them, e.g. ``units="K"`` for a profile in
+            °C; data without are taken to be in them. Default: the units of
+            the data, which are plotted as they are.
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.plot`.
 
@@ -177,11 +203,12 @@ class SidePanel:
         matplotlib.lines.Line2D
         """
         values, p_hpa = profiles.extract(data, p=p, kind="raw", p_units=p_units)
+        values = profiles.to_target(values, profiles._object_units(data), units)
         style = {"color": PANEL_COLOR, "linewidth": 2, "zorder": 3, **kwargs}
         (line,) = self.ax.plot(values, self.pressure_to_y(p_hpa), **style)
         return line
 
-    def envelope(self, lower, upper, *, p=None, p_units="hPa", alpha=0.4, **kwargs):
+    def envelope(self, lower, upper, *, p=None, p_units="hPa", units=None, alpha=0.4, **kwargs):
         """
         Shade the band between two profiles, e.g. the spread of an ensemble.
 
@@ -192,7 +219,11 @@ class SidePanel:
         p : xarray.DataArray or array-like, optional
             Pressure of the profiles, required when they are plain arrays.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
+        units : str, optional
+            The units to plot the band in, see :meth:`line`. Default: the units
+            of the profiles. A profile without units metadata is taken to be in
+            ``units``, or when not given in the units of the other.
         alpha : float, optional
             Opacity of the band. Default 0.4.
         **kwargs
@@ -203,58 +234,37 @@ class SidePanel:
         matplotlib.collections.PolyCollection
         """
         p_lo, lo, hi = profiles.extract_pair(lower, upper, p=p, kind="raw", p_units=p_units)
+        found_lo, found_hi = profiles._object_units(lower), profiles._object_units(upper)
+        target = units if units is not None else found_lo or found_hi
+        lo = profiles.to_target(lo, found_lo, target)
+        hi = profiles.to_target(hi, found_hi, target)
         style = {"color": PANEL_COLOR, "alpha": alpha, "linewidth": 0, "zorder": 1.2, **kwargs}
         return self.ax.fill_betweenx(self.pressure_to_y(p_lo), lo, hi, **style)
 
-    def wind(
-        self,
-        u=None,
-        v=None,
-        p=None,
-        speed=None,
-        direction=None,
-        p_units="hPa",
-        units=None,
-        knots=True,
-        x=None,
-        every=1,
-        **kwargs,
-    ):
-        """
-        Plot a column of wind barbs in the panel.
-
+    _WIND_PARAMETERS = """
         Parameters
         ----------
-        u, v : xarray.DataArray or array-like, optional
-            Wind components.
-        p : xarray.DataArray or array-like, optional
+        u, v : xarray.DataArray, pandas.Series, array-like or str, optional
+            Wind components. With ``data``, the names of its columns.
+        p : xarray.DataArray, array-like or str, optional
             Pressure of the profile, required for plain arrays.
-        speed, direction : xarray.DataArray or array-like, optional
+        speed, direction : xarray.DataArray, pandas.Series, array-like or str, optional
             Wind speed and meteorological direction (degrees, the direction the
             wind blows from), used instead of ``u`` and ``v``.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
-        units : {"m/s", "knots"}, optional
-            Units of the input wind (not a conversion target): 'm/s' or 'knots'
-            (common spellings such as 'm s-1' and 'kt' are accepted). Default:
-            read from the data's metadata, else m/s.
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
+        units : str, optional
+            Units of the wind when it has no units metadata: 'm/s' (default) or
+            'knots' (common spellings such as 'm s-1' and 'kt' are accepted), or
+            other speed units such as 'km/h'. Wind with units metadata is
+            converted from its own units, and ``units`` must then be speed
+            units; it is drawn in knots or m/s, see ``knots``.
         knots : bool, optional
-            Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
-            Default ``True``.
-        x : float, optional
-            Position of the column on the x axis of the panel, in data
-            coordinates. Default: the centre of the panel, whatever its x limits.
-        every : int, optional
-            Plot every n-th level.
-        **kwargs
-            Passed to :meth:`matplotlib.axes.Axes.barbs`.
+            Draw the wind in knots (default) rather than m/s."""
 
-        Returns
-        -------
-        matplotlib.quiver.Barbs
-        """
-        u, v, p_hpa = profiles.wind_components(
-            u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
+    def _wind_column(self, method, u, v, p, speed, direction, p_units, units, knots, x, every, data, kwargs):
+        u, v, p_hpa = profiles.wind_profile(
+            data, u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
         )
         sel = slice(None, None, max(1, int(every)))
         u, v, p_hpa = u[sel], v[sel], p_hpa[sel]
@@ -269,7 +279,96 @@ class SidePanel:
         y = self.pressure_to_y(p_hpa)
         _, _, y0, y1 = self.diagram.extent
         ok = np.isfinite(y) & np.isfinite(u) & np.isfinite(v) & (y >= y0) & (y <= y1)
-        style = {"length": 6, "linewidth": 0.8, "color": WIND_COLOR, "zorder": 3, "clip_on": False, **kwargs}
+        style = wind_style(method, kwargs, knots)
         if style_transform is not None:
             style.setdefault("transform", style_transform)
-        return self.ax.barbs(np.full(ok.sum(), float(x)), y[ok], u[ok], v[ok], **style)
+        artist = getattr(self.ax, method)(np.full(ok.sum(), float(x)), y[ok], u[ok], v[ok], **style)
+        if method == "quiver":
+            self.diagram._register_quiver(artist, np.hypot(u[ok], v[ok]), knots)
+        return artist
+
+    def barbs(
+        self,
+        u=None,
+        v=None,
+        p=None,
+        speed=None,
+        direction=None,
+        p_units="hPa",
+        units=None,
+        knots=True,
+        x=None,
+        every=1,
+        *,
+        data=None,
+        **kwargs,
+    ):
+        """
+        Plot a column of wind barbs in the panel.
+        {parameters}
+            With knots, a half barb is 5 kt, a full barb 10 kt and a flag 50 kt.
+        x : float, optional
+            Position of the column on the x axis of the panel, in data
+            coordinates. Default: the centre of the panel, whatever its x limits.
+        every : int, optional
+            Plot every n-th level.
+        data : pandas.DataFrame, optional
+            A profile whose columns hold the wind: ``u``, ``v`` (or ``speed``,
+            ``direction``) and ``p`` are then the names of its columns.
+        **kwargs
+            Passed to :meth:`matplotlib.axes.Axes.barbs`.
+
+        Returns
+        -------
+        matplotlib.quiver.Barbs
+        """
+        return self._wind_column("barbs", u, v, p, speed, direction, p_units, units, knots, x, every, data, kwargs)
+
+    def quiver(
+        self,
+        u=None,
+        v=None,
+        p=None,
+        speed=None,
+        direction=None,
+        p_units="hPa",
+        units=None,
+        knots=True,
+        x=None,
+        every=1,
+        *,
+        data=None,
+        **kwargs,
+    ):
+        """
+        Plot a column of wind arrows in the panel.
+
+        The arrows point the way the wind blows, with a length proportional to
+        its speed: by default one inch for 125 kt, as on the diagram (pass
+        ``scale`` and ``scale_units`` to change it). Add a reference arrow with
+        :meth:`~earthkit.plots.thermodynamic.ThermoDiagram.quiverkey`.
+
+        {parameters}
+        x : float, optional
+            Position of the column on the x axis of the panel, in data
+            coordinates. Default: the centre of the panel, whatever its x limits.
+        every : int, optional
+            Plot every n-th level.
+        data : pandas.DataFrame, optional
+            A profile whose columns hold the wind: ``u``, ``v`` (or ``speed``,
+            ``direction``) and ``p`` are then the names of its columns.
+        **kwargs
+            Passed to :meth:`matplotlib.axes.Axes.quiver`, e.g. ``scale``.
+
+        Returns
+        -------
+        matplotlib.quiver.Quiver
+        """
+        return self._wind_column("quiver", u, v, p, speed, direction, p_units, units, knots, x, every, data, kwargs)
+
+    def wind(self, *args, **kwargs):
+        """Plot a column of wind barbs in the panel: an alias of :meth:`barbs`."""
+        return self.barbs(*args, **kwargs)
+
+    barbs.__doc__ = barbs.__doc__.replace("        {parameters}", _WIND_PARAMETERS.lstrip("\n"))
+    quiver.__doc__ = quiver.__doc__.replace("        {parameters}", _WIND_PARAMETERS.lstrip("\n"))

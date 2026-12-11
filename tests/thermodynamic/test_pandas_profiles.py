@@ -228,9 +228,9 @@ def test_pandas_wind_units_from_attrs_dict():
     np.testing.assert_allclose(out["u"], [5.0, 10.0, 20.0])
     out = pandas_wind(_wind_frame({"u": "m s-1", "v": "m s-1"}), u="u", v="v", p="pressure", knots=True)
     np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
-    # explicit units win
+    # the metadata win: units= is a conversion target
     out = pandas_wind(_wind_frame({"u": "kt", "v": "kt"}), u="u", v="v", p="pressure", knots=True, units="m/s")
-    np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
+    np.testing.assert_allclose(out["u"], [5.0, 10.0, 20.0])
 
 
 def test_pandas_wind_string_units_ignored_for_multi_column():
@@ -240,18 +240,22 @@ def test_pandas_wind_string_units_ignored_for_multi_column():
     np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 3600 / 1852)
 
 
-def test_pandas_wind_mismatched_units_raises():
+def test_pandas_wind_mismatched_units_converts_each_component():
     from earthkit.plots.thermodynamic.profiles import pandas_wind
 
-    with pytest.raises(ValueError, match="different units"):
-        pandas_wind(_wind_frame({"u": "kt", "v": "m/s"}), u="u", v="v", p="pressure")
+    out = pandas_wind(_wind_frame({"u": "kt", "v": "m/s"}), u="u", v="v", p="pressure", knots=True)
+    np.testing.assert_allclose(out["u"], [5.0, 10.0, 20.0])
+    np.testing.assert_allclose(out["v"], np.array([1.0, 2.0, 3.0]) * 3600 / 1852)
 
 
 def test_pandas_wind_unknown_units_raises():
     from earthkit.plots.thermodynamic.profiles import pandas_wind
 
-    with pytest.raises(ValueError, match="Unsupported wind units 'mph'"):
-        pandas_wind(_wind_frame({"u": "mph", "v": "mph"}), u="u", v="v", p="pressure")
+    with pytest.raises(ValueError, match="Unsupported wind units 'furlongs'"):
+        pandas_wind(_wind_frame({"u": "furlongs", "v": "furlongs"}), u="u", v="v", p="pressure")
+    # Other speed units are converted with pint
+    out = pandas_wind(_wind_frame({"u": "mph", "v": "mph"}), u="u", v="v", p="pressure")
+    np.testing.assert_allclose(out["u"], np.array([5.0, 10.0, 20.0]) * 0.44704)
 
 
 # ---------------------------------------------------------------------------

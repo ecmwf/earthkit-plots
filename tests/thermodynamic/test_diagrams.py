@@ -963,10 +963,14 @@ def test_wind_ms_metadata_spellings(spelling):
     np.testing.assert_allclose(barbs.u, 10.0 * KT)
 
 
-def test_wind_explicit_units_override_metadata():
+def test_wind_units_with_metadata_are_a_target():
+    # The metadata give the units of the data; units= is a conversion target,
+    # which leaves the barbs in knots
     u = np.full(P.shape, 10.0)
     barbs = SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "kt", "v"), p=P, units="m/s")
-    np.testing.assert_allclose(barbs.u, 10.0 * KT)
+    np.testing.assert_allclose(barbs.u, 10.0)
+    with pytest.raises(ValueError, match="units='K' are not speed units.*convert"):
+        SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "kt", "v"), p=P, units="K")
 
 
 def test_wind_one_component_with_units():
@@ -975,10 +979,11 @@ def test_wind_one_component_with_units():
     np.testing.assert_allclose(barbs.u, 10.0)
 
 
-def test_wind_mismatched_metadata_raises():
+def test_wind_mismatched_metadata_converts_each_component():
     u = np.full(P.shape, 10.0)
-    with pytest.raises(ValueError, match="different units"):
-        SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "m/s", "v"), p=P)
+    barbs = SkewT().wind(_wind_da(u, "kt"), _wind_da(u, "m/s", "v"), p=P)
+    np.testing.assert_allclose(barbs.u, 10.0)
+    np.testing.assert_allclose(barbs.v, 10.0 * KT)
 
 
 def test_wind_unknown_units_raises():
@@ -986,8 +991,11 @@ def test_wind_unknown_units_raises():
     with pytest.raises(ValueError, match="Unsupported wind units 'furlongs'.*units=") as exc:
         SkewT().wind(u, u, p=P, units="furlongs")
     assert "knots" in str(exc.value)
-    with pytest.raises(ValueError, match="Unsupported wind units"):
-        SkewT().wind(_wind_da(u, "mph"), _wind_da(u, "mph", "v"), p=P)
+    with pytest.raises(ValueError, match="Unsupported wind units 'furlongs'.*units attribute"):
+        SkewT().wind(_wind_da(u, "furlongs"), _wind_da(u, "furlongs", "v"), p=P)
+    # Other speed units are converted with pint
+    barbs = SkewT().wind(_wind_da(u, "mph"), _wind_da(u, "mph", "v"), p=P)
+    np.testing.assert_allclose(barbs.u, 10.0 * 0.44704 * KT)
 
 
 def test_wind_plain_arrays_default_ms():

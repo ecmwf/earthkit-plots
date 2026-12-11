@@ -16,11 +16,12 @@
 
 import numpy as np
 
+from earthkit.plots.components._chainable import chainable_method
 from earthkit.plots.components.subplots import Subplot
 from earthkit.plots.thermodynamic import grid, parcel, profiles
 from earthkit.plots.thermodynamic.axes import ThermoAxes
 from earthkit.plots.thermodynamic.grid import ThermoGrid
-from earthkit.plots.thermodynamic.side_panel import WIND_COLOR, SidePanel
+from earthkit.plots.thermodynamic.side_panel import SidePanel, wind_style
 from earthkit.plots.thermodynamic.ticks import DEFAULT_PRESSURE_TICKS, apply_ticks
 from earthkit.plots.thermodynamic.transforms import T_C2K, EmagramGeometry, SkewTGeometry, TephigramGeometry
 
@@ -50,11 +51,16 @@ class ThermoDiagram(Subplot):
     the subclasses (:class:`Tephigram`, :class:`SkewT`, :class:`Emagram`).
 
     .. note::
-        The ``units`` argument of the plotting methods (:meth:`temperature`,
-        :meth:`dewpoint`, :meth:`envelope`, :meth:`wind`) gives the units of
-        the *input data*, because the diagram always plots in °C and hPa.
-        Unlike ``units`` in :class:`~earthkit.plots.components.subplots.Subplot`
-        methods, it is not a conversion target.
+        As in :class:`~earthkit.plots.components.subplots.Subplot` methods,
+        the ``units`` argument of the plotting methods (:meth:`line`,
+        :meth:`scatter`, :meth:`temperature`, :meth:`dewpoint`,
+        :meth:`envelope`, :meth:`wind`) is the units of what
+        is plotted. For data with units metadata (the ``units`` attribute of
+        xarray objects, ``attrs["units"]`` of pandas objects), the data are
+        converted from their own units; for data without (e.g. plain arrays),
+        they are taken to be in ``units``. The diagram is drawn in °C and hPa,
+        so for data with metadata ``units`` (and ``p_units``) does not move
+        what is plotted, and is only checked to be temperature (pressure) units.
 
     Parameters
     ----------
@@ -111,6 +117,8 @@ class ThermoDiagram(Subplot):
         self.thermo_grid = self._parse_grid(grid)
         self._grid_artists = []
         self._side_panels = []
+        # The wind arrows drawn by quiver(), with their speeds and units, for quiverkey()
+        self._quivers = []
         if ax is not None:
             self._setup_axes()
 
@@ -337,8 +345,61 @@ class ThermoDiagram(Subplot):
     # Profiles
     # ------------------------------------------------------------------
 
-    def _profile_line(self, data, p, kind, units, p_units, defaults, kwargs, column=None):
-        style = {**defaults, **kwargs}
+    #: Arguments of :meth:`line` and :meth:`scatter` splitting a profile into several.
+    _BY_ARGUMENTS = ("colorby", "dashby", "markerby", "sizeby", "color_by", "dash_by", "marker_by", "size_by")
+
+    @staticmethod
+    def _profile_arguments(method, data, p, column, units, p_units, x, y, kwargs):
+        """
+        Map the arguments of :meth:`line` and :meth:`scatter` onto ``(data, p, column, units, p_units)``.
+
+        ``x`` and ``y`` are accepted as in :class:`~earthkit.plots.Subplot`:
+        the values of a profile without ``data``, else the names of its
+        temperature and pressure columns (or coordinates). ``x_units`` and
+        ``y_units`` in ``kwargs`` are aliases of ``units`` and ``p_units``.
+        """
+        for alias, name, value in (("x_units", "units", units), ("y_units", "p_units", p_units)):
+            if alias in kwargs:
+                alias_value = kwargs.pop(alias)
+                default = "hPa" if name == "p_units" else None
+                if value not in (default, alias_value):
+                    raise TypeError(f"{method}() got both {name}={value!r} and {alias}={alias_value!r}")
+                if name == "units":
+                    units = alias_value
+                else:
+                    p_units = alias_value
+        if data is None:
+            if x is None or y is None:
+                raise TypeError(f"{method}() needs a profile: data (with p=... for plain arrays), or x= and y=")
+            if p is not None:
+                raise TypeError(f"{method}() got the pressure twice, as p= and y=")
+            return x, y, column, units, p_units
+        if x is not None:
+            if not isinstance(x, str):
+                raise TypeError(f"With data, x= is the name of the plotted column or variable; got {type(x).__name__}")
+            if column is not None and column != x:
+                raise TypeError(f"{method}() got both column={column!r} and x={x!r}")
+            column = x
+        if y is not None:
+            if p is not None:
+                raise TypeError(f"{method}() got the pressure twice, as p= and y=")
+            p = y
+        if column is not None and hasattr(data, "data_vars"):
+            # An xarray Dataset: plot one of its variables
+            data = data[column]
+            column = None
+        return data, p, column, units, p_units
+
+    def _profile(self, method, data, p, units, p_units, column, style, kind="temperature"):
+        """
+        Plot a profile with the :class:`~earthkit.plots.Subplot` ``method``, in °C and hPa.
+
+        The profile is converted following the ``units`` rule (see
+        :class:`ThermoDiagram`). pandas and xarray inputs go through the
+        standard plotting pipeline, keeping their metadata for titles and labels.
+        """
+        plot = getattr(Subplot, method)
+        by = any(style.get(name) is not None for name in self._BY_ARGUMENTS)
         if profiles.is_pandas(data):
             # Keep the whole frame (e.g. the constant latitude and longitude
             # columns of a station) for titles and labels by going through the
@@ -346,18 +407,134 @@ class ThermoDiagram(Subplot):
             frame, column, p_name = profiles.pandas_profile(
                 data, column=column, p=p, kind=kind, units=units, p_units=p_units
             )
-            return self.line(frame, x=column, y=p_name, x_units="celsius", y_units="hPa", **style)
-        if profiles.is_xarray(data) and p is None and units is None:
+            return plot(self, frame, x=column, y=p_name, x_units="celsius", y_units="hPa", **style)
+        if profiles.is_xarray(data) and isinstance(p, str) and p not in data.coords:
+            raise ValueError(f"Pressure coordinate {p!r} not found; available coordinates are {list(data.coords)}")
+        if profiles.is_xarray(data) and data.ndim > 1 and not by:
+            dims = [str(d) for d in data.dims]
+            raise ValueError(
+                f"{method}() plots a single profile, or several split along a dimension with e.g. "
+                f"colorby=...; got an array with dimensions {dims}"
+            )
+        if profiles.is_xarray(data) and (p is None or isinstance(p, str)):
             # Keep the xarray metadata (for titles and labels) by going
-            # through the standard plotting pipeline.
-            name = profiles.find_pressure_coord(data)
+            # through the standard plotting pipeline, which converts the
+            # values from their units to °C.
+            name = p if p is not None else profiles.find_pressure_coord(data)
+            if profiles._units(data):
+                # The diagram is drawn in °C, so units, a conversion target,
+                # does not move the profile; check both are temperature units
+                profiles.check_temperature_target(units)
+                profiles.temperature_to_celsius(np.zeros(1), profiles._units(data), from_metadata=True)
+            elif units is not None:
+                data = data.assign_attrs(units=units)
+            coord_units, coord_from_metadata = profiles.pressure_units(data, name, default=p_units)
+            if coord_from_metadata:
+                profiles.check_pressure_target(p_units)
+            else:
+                data = data.assign_coords({name: data.coords[name].assign_attrs(units=coord_units)})
             if data.ndim == 1:
                 # Drop the levels with a missing value or pressure, as for the other input types
                 ok = np.isfinite(data.values.astype(float)) & np.isfinite(data.coords[name].values.astype(float))
-                data = data.isel({name: np.flatnonzero(ok)})
-                return self.line(data, y=name, x_units="celsius", y_units="hPa", **style)
+                # along the dimension of the pressure, which may be a non-dimension
+                # coordinate (e.g. pressure on model levels)
+                data = data.isel({data.coords[name].dims[0]: np.flatnonzero(ok)})
+            return plot(self, data, y=name, x_units="celsius", y_units="hPa", **style)
         values, p_hpa = profiles.extract(data, p=p, kind=kind, units=units, p_units=p_units)
-        return self.line(x=values, y=p_hpa, **style)
+        return plot(self, x=values, y=p_hpa, **style)
+
+    def line(self, data=None, p=None, units=None, p_units="hPa", column=None, *, x=None, y=None, **kwargs):
+        """
+        Plot a line in temperature and pressure, e.g. a profile.
+
+        The values are temperatures, or any quantity drawn along the
+        temperature axis (wet-bulb or virtual temperature, a parcel path, ...),
+        on pressure levels. They are handled as in :meth:`temperature`: units
+        are read from the metadata, levels with missing values are dropped,
+        and xarray and pandas metadata are kept for titles. :meth:`temperature`
+        and :meth:`dewpoint` plot those profiles with their usual style.
+
+        Parameters
+        ----------
+        data : xarray.DataArray, xarray.Dataset, pandas.DataFrame, pandas.Series or array-like, optional
+            The profile. For xarray objects the pressure is read from the
+            pressure coordinate. Several profiles along a dimension (e.g. the
+            members of an ensemble) are plotted with ``colorby`` (or
+            ``dashby``, ...) naming the dimension.
+        p : str, xarray.DataArray or array-like, optional
+            Pressure of the profile, required when ``data`` is a plain array:
+            the values, or the name of a column (pandas) or of the pressure
+            coordinate (xarray).
+        units : str, optional
+            Units of ``data`` when it has no units metadata (default °C). Data
+            with units metadata are converted from their own units, and
+            ``units`` must then be temperature units (see :class:`ThermoDiagram`).
+        p_units : str, optional
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
+        column : str, optional
+            The plotted column of a pandas DataFrame, or variable of an xarray Dataset.
+        x, y : optional
+            As in :meth:`~earthkit.plots.Subplot.line`: without ``data``, the
+            temperatures and pressures; with ``data``, the names of the plotted
+            column (or variable) and of the pressure. ``x_units`` and
+            ``y_units`` are accepted for ``units`` and ``p_units``.
+        **kwargs
+            Passed to :meth:`~earthkit.plots.Subplot.line` (e.g. ``color``,
+            ``label``, ``colorby``) and on to :meth:`matplotlib.axes.Axes.plot`.
+
+        Returns
+        -------
+        list of matplotlib.lines.Line2D
+            The plotted lines, as returned by :meth:`~earthkit.plots.Subplot.line`.
+
+        Examples
+        --------
+        >>> tephi.line(wet_bulb, color="blue", label="Wet-bulb")
+        >>> tephi.line(df, x="tw", y="pressure")
+        >>> tephi.line(x=[20.0, 12.0, -5.0], y=[1000.0, 850.0, 500.0])
+        >>> tephi.line(t_ens, colorby="number")
+        """
+        data, p, column, units, p_units = self._profile_arguments("line", data, p, column, units, p_units, x, y, kwargs)
+        return self._profile("line", data, p, units, p_units, column, kwargs)
+
+    def scatter(self, data=None, p=None, units=None, p_units="hPa", column=None, *, x=None, y=None, **kwargs):
+        """
+        Plot points in temperature and pressure, e.g. the levels of a profile.
+
+        The values are handled as in :meth:`line`.
+
+        Parameters
+        ----------
+        data : xarray.DataArray, xarray.Dataset, pandas.DataFrame, pandas.Series or array-like, optional
+            The points, see :meth:`line`.
+        p : str, xarray.DataArray or array-like, optional
+            Pressure of the points, see :meth:`line`.
+        units : str, optional
+            Units of ``data`` when it has no units metadata (default °C), see :meth:`line`.
+        p_units : str, optional
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
+        column : str, optional
+            The plotted column of a pandas DataFrame, or variable of an xarray Dataset.
+        x, y : optional
+            As in :meth:`~earthkit.plots.Subplot.scatter`, see :meth:`line`.
+        **kwargs
+            Passed to :meth:`~earthkit.plots.Subplot.scatter` (e.g. ``color``,
+            ``marker``, ``label``) and on to :meth:`matplotlib.axes.Axes.scatter`.
+
+        Returns
+        -------
+        matplotlib.collections.PathCollection
+            The points, as returned by :meth:`~earthkit.plots.Subplot.scatter`.
+
+        Examples
+        --------
+        >>> tephi.scatter(t, marker="o", color="red")  # the levels of a sounding
+        >>> tephi.scatter(x=[25.0], y=[1000.0], marker="*", label="Surface")
+        """
+        data, p, column, units, p_units = self._profile_arguments(
+            "scatter", data, p, column, units, p_units, x, y, kwargs
+        )
+        return self._profile("scatter", data, p, units, p_units, column, kwargs)
 
     def temperature(self, data, p=None, units=None, p_units="hPa", column=None, **kwargs):
         """
@@ -373,14 +550,15 @@ class ThermoDiagram(Subplot):
             For pandas objects it may be the name of a column, and defaults to
             the index when it is named.
         units : str, optional
-            Units of the input ``data`` when it is a plain array (default °C)
-            or has no ``units`` attribute, e.g. ``"K"``. Not a conversion
-            target: the diagram always plots in °C. Values above 100 °C
-            trigger a warning (kelvin passed as °C).
+            Units of ``data`` when it has no units metadata, e.g. a plain array
+            in ``"K"`` (default °C); values above 100 °C then trigger a warning
+            (kelvin passed as °C). Data with units metadata are converted from
+            their own units, and ``units`` must then be temperature units (see
+            :class:`ThermoDiagram`).
         p_units : str, optional
-            Units of ``p`` when it is a plain array or has no units attribute.
-            Default ``"hPa"``; pressures above 1500 hPa trigger a warning (Pa
-            passed as hPa).
+            Units of the pressure when it has no units metadata. Default
+            ``"hPa"``; pressures above 1500 hPa trigger a warning (Pa passed as
+            hPa).
         column : str, optional
             For a pandas DataFrame, the column holding the temperature. Levels
             with missing values are dropped, and the other columns provide
@@ -400,7 +578,7 @@ class ThermoDiagram(Subplot):
         >>> tephi.title("Station at {latitude:%Lt}, {longitude:%Ln}")
         """
         defaults = {"color": TEMPERATURE_COLOR, "linewidth": 2, "label": "Temperature", "zorder": 3}
-        return self._profile_line(data, p, "temperature", units, p_units, defaults, kwargs, column=column)
+        return self._profile("line", data, p, units, p_units, column, {**defaults, **kwargs})
 
     def dewpoint(
         self,
@@ -428,14 +606,14 @@ class ThermoDiagram(Subplot):
         p : xarray.DataArray or array-like, optional
             Pressure of the profile, required for plain arrays.
         units : str, optional
-            Units of the input ``data`` or ``temperature`` when they are plain
-            arrays (default °C) or have no ``units`` attribute. Not a
-            conversion target: the diagram always plots in °C. Implausible
+            Units of ``data`` or ``temperature`` when they have no units
+            metadata (default °C), see :meth:`temperature`. Implausible
             magnitudes (above 100 °C, or 1500 hPa) trigger a warning.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
         specific_humidity : xarray.DataArray or array-like, optional
-            Specific humidity profile (kg/kg).
+            Specific humidity profile, converted from the units in its metadata
+            (e.g. ``g kg-1``), else in kg/kg.
         relative_humidity : xarray.DataArray or array-like, optional
             Relative humidity profile, used together with ``temperature``:
             %, or a fraction when its units say so ('1'); read from metadata
@@ -466,10 +644,19 @@ class ThermoDiagram(Subplot):
             "zorder": 3,
         }
         if data is not None:
-            return self._profile_line(data, p, "temperature", units, p_units, defaults, kwargs, column=column)
+            return self._profile("line", data, p, units, p_units, column, {**defaults, **kwargs})
 
         if specific_humidity is not None:
             q, p_hpa = profiles.extract(specific_humidity, p=p, kind="raw", p_units=p_units)
+            q_units = profiles._object_units(specific_humidity)
+            if q_units:
+                try:
+                    q = profiles.convert(q, q_units, "kg/kg")
+                except ValueError:
+                    raise ValueError(
+                        f"Unsupported specific humidity units {q_units!r}; expected e.g. 'kg kg-1' or 'g kg-1'. "
+                        "Check the units attribute of the data."
+                    ) from None
             td = profiles.dewpoint_from_specific_humidity(q, p_hpa)
         elif relative_humidity is not None and temperature is not None:
             p_hpa, r, t = profiles.extract_pair(
@@ -484,7 +671,7 @@ class ThermoDiagram(Subplot):
             td = profiles.dewpoint_from_relative_humidity(t, r)
         else:
             raise ValueError("Provide the dewpoint, specific_humidity, or relative_humidity and temperature")
-        return self.line(x=td, y=p_hpa, **{**defaults, **kwargs})
+        return Subplot.line(self, x=td, y=p_hpa, **{**defaults, **kwargs})
 
     def envelope(self, lower, upper, *, p=None, units=None, p_units="hPa", alpha=0.4, column=None, **kwargs):
         """
@@ -502,12 +689,11 @@ class ThermoDiagram(Subplot):
         p : xarray.DataArray or array-like, optional
             Pressure of the profiles, required when they are plain arrays.
         units : str, optional
-            Units of the input profiles when they are plain arrays (default °C)
-            or have no ``units`` attribute, e.g. ``"K"``. Not a conversion
-            target: the diagram always plots in °C. Implausible magnitudes
-            (above 100 °C, or 1500 hPa) trigger a warning.
+            Units of the profiles when they have no units metadata (default
+            °C), see :meth:`temperature`. Implausible magnitudes (above 100 °C,
+            or 1500 hPa) trigger a warning.
         p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
         alpha : float, optional
             Opacity of the band. Default 0.4.
         column : str, optional
@@ -531,7 +717,95 @@ class ThermoDiagram(Subplot):
         style = {"color": TEMPERATURE_COLOR, "alpha": alpha, "linewidth": 0, "zorder": 1.2, **kwargs}
         return self.ax.fill_betweenx(p_lo, lo, hi, **style)
 
-    def wind(
+    _WIND_PARAMETERS = """
+        Parameters
+        ----------
+        u, v : xarray.DataArray, pandas.Series, array-like or str, optional
+            Wind components. With ``data``, the names of its columns.
+        p : xarray.DataArray, array-like or str, optional
+            Pressure of the profile, required for plain arrays. With ``data``,
+            the name of its pressure column (default: its index).
+        speed, direction : xarray.DataArray, pandas.Series, array-like or str, optional
+            Wind speed and meteorological direction (degrees, the direction the
+            wind blows from), used instead of ``u`` and ``v``.
+        p_units : str, optional
+            Units of the pressure when it has no units metadata. Default ``"hPa"``.
+        units : str, optional
+            Units of the wind when it has no units metadata: 'm/s' (default) or
+            'knots' (common spellings such as 'm s-1' and 'kt' are accepted), or
+            other speed units such as 'km/h'. Wind with units metadata is
+            converted from its own units, and ``units`` must then be speed
+            units; it is drawn in knots or m/s, see ``knots``.
+        knots : bool, optional
+            Draw the wind in knots (default) rather than m/s."""
+
+    _WIND_PLACEMENT = """
+        position : float, optional
+            Horizontal position of the column as a fraction of the diagram
+            width: default 0.95 for barbs, 0.9 for arrows, which are centred on
+            the column. Not used when the column is drawn in a panel.
+        every : int, optional
+            Plot every n-th level.
+        panel : bool or SidePanel, optional
+            Where to draw the column. ``False`` (default) draws it on the
+            diagram; ``True`` in a new narrow :meth:`side_panel` without an x
+            axis; a :class:`SidePanel` (from :meth:`side_panel`) in that panel,
+            e.g. alongside the dewpoint depression.
+        data : pandas.DataFrame, optional
+            A profile whose columns hold the wind: ``u``, ``v`` (or ``speed``,
+            ``direction``) and ``p`` are then the names of its columns.
+        y : optional
+            Accepted for ``p``, as in :class:`~earthkit.plots.Subplot`."""
+
+    def _wind_column(
+        self, method, u, v, p, speed, direction, p_units, units, knots, position, every, panel, data, y, kwargs
+    ):
+        if "x" in kwargs:
+            raise TypeError(
+                f"{method}() draws a column of wind at the pressure levels of the profile: place the "
+                "column with position= (a fraction of the diagram width), or draw it in a panel with panel="
+            )
+        if y is not None:
+            if p is not None:
+                raise TypeError(f"{method}() got the pressure twice, as p= and y=")
+            p = y
+        if panel is not False and panel is not None:
+            if panel is True:
+                panel = self.side_panel(width=0.14, pad=0.02, xaxis=False)
+            return getattr(panel, method)(
+                u=u,
+                v=v,
+                p=p,
+                speed=speed,
+                direction=direction,
+                p_units=p_units,
+                units=units,
+                knots=knots,
+                every=every,
+                data=data,
+                **kwargs,
+            )
+        u, v, p_hpa = profiles.wind_profile(
+            data, u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
+        )
+        sel = slice(None, None, max(1, int(every)))
+        u, v, p_hpa = u[sel], v[sel], p_hpa[sel]
+
+        if position is None:
+            # Arrows are centred on the column: keep them inside the diagram
+            position = 0.95 if method == "barbs" else 0.9
+        x0, x1, y0, y1 = self.extent
+        x = x0 + float(position) * (x1 - x0)
+        y = np.asarray(self.geometry.isobar_y(p_hpa, x), dtype=float)
+        ok = np.isfinite(y) & np.isfinite(u) & np.isfinite(v) & (y >= y0) & (y <= y1)
+        artist = getattr(self.ax, method)(
+            np.full(ok.sum(), x), y[ok], u[ok], v[ok], transform=self.ax.transData, **wind_style(method, kwargs, knots)
+        )
+        if method == "quiver":
+            self._register_quiver(artist, np.hypot(u[ok], v[ok]), knots)
+        return artist
+
+    def barbs(
         self,
         u=None,
         v=None,
@@ -544,6 +818,9 @@ class ThermoDiagram(Subplot):
         position=0.95,
         every=1,
         panel=False,
+        *,
+        data=None,
+        y=None,
         **kwargs,
     ):
         """
@@ -551,35 +828,8 @@ class ThermoDiagram(Subplot):
 
         On the diagram the barbs are drawn at a fixed horizontal position, at
         the height where each isobar crosses it.
-
-        Parameters
-        ----------
-        u, v : xarray.DataArray or array-like, optional
-            Wind components.
-        p : xarray.DataArray or array-like, optional
-            Pressure of the profile, required for plain arrays.
-        speed, direction : xarray.DataArray or array-like, optional
-            Wind speed and meteorological direction (degrees, the direction the
-            wind blows from), used instead of ``u`` and ``v``.
-        p_units : str, optional
-            Units of ``p`` when it is a plain array. Default ``"hPa"``.
-        units : {"m/s", "knots"}, optional
-            Units of the input wind (not a conversion target): 'm/s' or 'knots'
-            (common spellings such as 'm s-1' and 'kt' are accepted). Default:
-            read from the data's metadata, else m/s.
-        knots : bool, optional
-            Draw the barbs in knots (half barb 5 kt, full barb 10 kt, flag 50 kt).
-            Default ``True``.
-        position : float, optional
-            Horizontal position of the column as a fraction of the diagram width.
-            Not used when the barbs are drawn in a panel.
-        every : int, optional
-            Plot every n-th level.
-        panel : bool or SidePanel, optional
-            Where to draw the barbs. ``False`` (default) draws them on the
-            diagram; ``True`` in a new narrow :meth:`side_panel` without an x
-            axis; a :class:`SidePanel` (from :meth:`side_panel`) in that panel,
-            e.g. alongside the dewpoint depression.
+        {parameters}
+            With knots, a half barb is 5 kt, a full barb 10 kt and a flag 50 kt.{placement}
         **kwargs
             Passed to :meth:`matplotlib.axes.Axes.barbs`.
 
@@ -590,37 +840,113 @@ class ThermoDiagram(Subplot):
 
         Examples
         --------
-        >>> tephi.wind(u, v, p=p)  # on the diagram
-        >>> tephi.wind(u, v, p=p, panel=True)  # in a side panel
+        >>> tephi.barbs(u, v, p=p)  # on the diagram
+        >>> tephi.barbs(u, v, p=p, panel=True)  # in a side panel
+        >>> tephi.barbs(data=df, speed="wspd", direction="wdir", p="pressure")
         """
-        if panel is not False and panel is not None:
-            if panel is True:
-                panel = self.side_panel(width=0.14, pad=0.02, xaxis=False)
-            kwargs.setdefault("color", WIND_COLOR)
-            return panel.wind(
-                u=u,
-                v=v,
-                p=p,
-                speed=speed,
-                direction=direction,
-                p_units=p_units,
-                units=units,
-                knots=knots,
-                every=every,
-                **kwargs,
-            )
-        u, v, p_hpa = profiles.wind_components(
-            u=u, v=v, p=p, speed=speed, direction=direction, p_units=p_units, units=units, knots=knots
+        return self._wind_column(
+            "barbs", u, v, p, speed, direction, p_units, units, knots, position, every, panel, data, y, kwargs
         )
-        sel = slice(None, None, max(1, int(every)))
-        u, v, p_hpa = u[sel], v[sel], p_hpa[sel]
 
-        x0, x1, y0, y1 = self.extent
-        x = x0 + float(position) * (x1 - x0)
-        y = np.asarray(self.geometry.isobar_y(p_hpa, x), dtype=float)
-        ok = np.isfinite(y) & np.isfinite(u) & np.isfinite(v) & (y >= y0) & (y <= y1)
-        style = {"length": 6, "linewidth": 0.8, "color": WIND_COLOR, "zorder": 3, "clip_on": False, **kwargs}
-        return self.ax.barbs(np.full(ok.sum(), x), y[ok], u[ok], v[ok], transform=self.ax.transData, **style)
+    def quiver(
+        self,
+        u=None,
+        v=None,
+        p=None,
+        speed=None,
+        direction=None,
+        p_units="hPa",
+        units=None,
+        knots=True,
+        position=None,
+        every=1,
+        panel=False,
+        *,
+        data=None,
+        y=None,
+        **kwargs,
+    ):
+        """
+        Plot a column of wind arrows on the diagram or in a side panel.
+
+        The arrows point the way the wind blows, with a length proportional to
+        its speed: by default one inch for 125 kt, the same on the diagram and
+        in a panel (pass ``scale`` and ``scale_units`` to change it). Add a
+        reference arrow with :meth:`quiverkey`. On the diagram
+        they are drawn at a fixed horizontal position, at the height where each
+        isobar crosses it.
+
+        {parameters}{placement}
+        **kwargs
+            Passed to :meth:`matplotlib.axes.Axes.quiver`, e.g. ``scale``.
+
+        Returns
+        -------
+        matplotlib.quiver.Quiver
+            The arrows, on the diagram or in the side panel.
+
+        Examples
+        --------
+        >>> tephi.quiver(u, v, p=p, panel=True)
+        >>> tephi.quiverkey()
+        """
+        return self._wind_column(
+            "quiver", u, v, p, speed, direction, p_units, units, knots, position, every, panel, data, y, kwargs
+        )
+
+    def wind(self, *args, **kwargs):
+        """
+        Plot a column of wind barbs on the diagram or in a side panel: an alias of :meth:`barbs`.
+
+        Examples
+        --------
+        >>> tephi.wind(u, v, p=p, panel=True)
+        """
+        return self.barbs(*args, **kwargs)
+
+    for _method in (barbs, quiver):
+        _method.__doc__ = _method.__doc__.replace("        {parameters}", _WIND_PARAMETERS.lstrip("\n")).replace(
+            "{placement}", _WIND_PLACEMENT
+        )
+    del _method
+
+    def _register_quiver(self, quiver, speeds, knots):
+        """Remember the arrows drawn by :meth:`quiver`, on the diagram or a panel, for :meth:`quiverkey`."""
+        self._quivers.append((quiver, np.asarray(speeds, dtype=float), "kt" if knots else "m/s"))
+
+    @chainable_method
+    def quiverkey(self, u=None, x=0.9, y=1.02, label=None, **kwargs):
+        """
+        Add a reference arrow for the wind arrows drawn by :meth:`quiver`.
+
+        Parameters
+        ----------
+        u : float, optional
+            The speed of the reference arrow, in the units of the arrows (knots
+            or m/s). Default: a round value near the median speed.
+        x, y : float, optional
+            Position of the reference arrow, in axes coordinates of the axes
+            holding the arrows (the diagram, or its side panel). Default
+            ``(0.9, 1.02)``, just above the axes.
+        label : str, optional
+            Label of the reference arrow. Default: the speed and its units,
+            e.g. ``"20 kt"``.
+        **kwargs
+            Passed to :meth:`matplotlib.axes.Axes.quiverkey`.
+        """
+        if not self._quivers:
+            raise ValueError("No wind arrows on this diagram. Call .quiver() before .quiverkey().")
+        quiver, speeds, units = self._quivers[0]
+        if u is None:
+            finite = speeds[np.isfinite(speeds) & (speeds > 0)]
+            median = float(np.median(finite)) if finite.size else 1.0
+            candidates = [1, 2, 5, 10, 20, 25, 50, 100, 200]
+            u = min(candidates, key=lambda c: abs(np.log(c) - np.log(median)))
+        if label is None:
+            label = f"{u:g} {units}"
+        kwargs.setdefault("coordinates", "axes")
+        kwargs.setdefault("labelpos", "E")
+        quiver.axes.quiverkey(quiver, x, y, u, label, **kwargs)
 
     def side_panel(self, width=0.25, pad=0.05, xlim=None, xlabel=None, isobars=True, pressure_labels=True, xaxis=True):
         """
@@ -718,7 +1044,7 @@ class ThermoDiagram(Subplot):
         """
         prof = parcel.ParcelProfiles.from_path(path)
         defaults = {"color": PARCEL_COLOR, "linestyle": "--", "linewidth": 2.5, "label": "Parcel", "zorder": 3}
-        return self.line(x=prof.tv if virtual else prof.t, y=prof.p, **{**defaults, **kwargs})
+        return Subplot.line(self, x=prof.tv if virtual else prof.t, y=prof.p, **{**defaults, **kwargs})
 
     def cape_cin(self, path, positive_color="red", negative_color="blue", alpha=0.6, **kwargs):
         """
