@@ -24,7 +24,6 @@ from earthkit.plots.components.layouts import rows_cols
 from earthkit.plots.components.subplots import Subplot
 from earthkit.plots.metadata import formatters
 from earthkit.plots.schemas import schema
-from earthkit.plots.utils import string_utils
 
 
 class Figure:
@@ -1463,8 +1462,8 @@ class Figure:
         return self if self._chainable else None
 
     @schema.suptitle.apply()
-    def title(self, label=None, unique=True, grouped=True, y=None, **kwargs):
-        """
+    def title(self, label=None, unique=True, grouped=True, separator="auto", y=None, **kwargs):
+        r"""
         Add a top-level title to the chart.
 
         Parameters
@@ -1488,12 +1487,20 @@ class Figure:
             If False, the title will be duplicated by the number of subplots/
             layers - e.g. `"{variable} at {time}"` might be evaluated to
             `"temperature at 2023-01-01 00:00 and wind at 2023-01-01 00:00".
+            Can also be ``"layer"``, ``"subplot"`` or a metadata key (or list
+            of keys) to repeat the title per layer, per subplot or per value
+            of the key(s). See :meth:`format_string`.
+        separator : str, optional
+            How to join repeated titles when ``grouped`` is not True. If
+            ``"auto"`` (default), they are joined as a human-readable list
+            (e.g. ``"a, b and c"``); otherwise this string is used, e.g.
+            ``"\n"`` to put each one on a new line.
         kwargs : dict, optional
             Additional keyword arguments to pass to :func:`matplotlib.pyplot.suptitle`.
         """
         if label is None:
             label = self._default_title_template
-        label = self.format_string(label, unique, grouped)
+        label = self.format_string(label, unique, grouped, separator=separator)
 
         if y is None:
             y = self._get_suptitle_y()
@@ -1574,9 +1581,9 @@ class Figure:
 
         return suptitle_y
 
-    def format_string(self, string, unique=True, grouped=True):
-        """
-        Format a string with the subplot titles.
+    def format_string(self, string, unique=True, grouped=True, separator="auto"):
+        r"""
+        Format a string with metadata from the Figure's subplots.
 
         Parameters
         ----------
@@ -1587,21 +1594,44 @@ class Figure:
             produce a single result. For example, if all data layers have the
             same `variable_name`, only one variable name will appear in the
             title.
-        grouped : bool, optional
-            If True, a single title will be generated to represent all data
-            layers, with each format key evaluating to a list where layers
-            differ - e.g. `"{variable} at {time}"` might be evaluated to
-            `"temperature and wind at 2023-01-01 00:00".
-            If False, the title will be duplicated by the number of subplots/
-            layers - e.g. `"{variable} at {time}"` might be evaluated to
-            `"temperature at 2023-01-01 00:00 and wind at 2023-01-01 00:00".
+        grouped : bool, str or list of str, optional
+            How to split the layers before formatting.
+
+            - ``True`` (default): a single string is generated to represent
+              all data layers, with each format key evaluating to a list where
+              layers differ - e.g. `"{variable} at {time}"` might be evaluated
+              to `"temperature and wind at 2023-01-01 00:00"`.
+            - ``False``: the string is duplicated for each subplot, and within
+              each subplot for each layer - e.g. `"{variable} at {time}"`
+              might be evaluated to
+              `"temperature at 2023-01-01 00:00 and wind at 2023-01-01 00:00"`.
+            - ``"layer"``: the string is formatted once per layer across all
+              subplots.
+            - ``"subplot"``: the string is formatted once per subplot, with
+              the layers within each subplot combined.
+            - A metadata key (e.g. ``"variable_name"``) or list of keys: the
+              layers of all subplots are grouped by the value(s) of the key(s)
+              and the string is formatted once per group.
+        separator : str, optional
+            How to join the repeated strings when ``grouped`` is not True. If
+            ``"auto"`` (default), they are joined as a human-readable list
+            (e.g. ``"a, b and c"``); otherwise this string is used as the
+            separator, e.g. ``"\n"`` to put each repetition on a new line.
         """
-        if not grouped:
-            results = [subplot.format_string(string, unique, grouped) for subplot in self.subplots]
-            result = string_utils.list_to_human(results)
+        formatters.validate_grouped(grouped)
+        if grouped is True:
+            return formatters.FigureFormatter(self.subplots, unique=unique).format(string)
+        if grouped is False:
+            blocks = [subplot.format_string(string, unique, False, separator=separator) for subplot in self.subplots]
+        elif grouped == "subplot":
+            blocks = [subplot.format_string(string, unique, True) for subplot in self.subplots]
         else:
-            result = formatters.FigureFormatter(self.subplots, unique=unique).format(string)
-        return result
+            layers = [layer for subplot in self.subplots for layer in subplot.layers]
+            blocks = [
+                formatters.FigureFormatter(self.subplots, unique=unique, layers=group).format(string)
+                for group in formatters.group_layers(layers, grouped)
+            ]
+        return formatters.join_blocks(blocks, separator)
 
     @property
     def _default_title_template(self):

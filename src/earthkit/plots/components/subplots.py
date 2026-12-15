@@ -30,6 +30,9 @@ from earthkit.plots.metadata.formatters import (
     LayerFormatter,
     SourceFormatter,
     SubplotFormatter,
+    group_layers,
+    join_blocks,
+    validate_grouped,
 )
 from earthkit.plots.schemas import schema
 from earthkit.plots.sources import get_source
@@ -715,7 +718,7 @@ class Subplot:
         return AxisView(mpl_ax, self)
 
     @chainable_method
-    def ylabel(self, label=None, side=None, **kwargs):
+    def ylabel(self, label=None, side=None, grouped=True, separator="auto", **kwargs):
         """
         Add a y-axis label to the subplot.
 
@@ -735,6 +738,12 @@ class Subplot:
             ``"{variable_name}"`` and ``"{units}"``. If ``None``, a label
             is inferred from the data. Pass an explicit string to set the
             same label on every axis (or use :meth:`axis` to target one).
+        grouped : bool, str or list of str, optional
+            How to split the plotted layers when formatting ``label``. See
+            :meth:`format_string`. Default is ``True`` (a single label).
+        separator : str, optional
+            How to join repeated labels when ``grouped`` is not ``True``. See
+            :meth:`format_string`. Default is ``"auto"``.
         **kwargs
             Additional keyword arguments passed to
             :meth:`matplotlib.axes.Axes.set_ylabel`.
@@ -785,12 +794,12 @@ class Subplot:
                 label = "{variable_name} ({units})"
             else:
                 label = "{variable_name}"
-        label = self.format_string(label, axis="y")
+        label = self.format_string(label, grouped=grouped, axis="y", separator=separator)
         # Routes to the active twin when called inside a twin_axis() context.
         return self.current_ax.set_ylabel(label, **kwargs)
 
     @chainable_method
-    def xlabel(self, label=None, **kwargs):
+    def xlabel(self, label=None, grouped=True, separator="auto", **kwargs):
         """
         Add an x-axis label to the subplot.
 
@@ -803,6 +812,12 @@ class Subplot:
             The label text. Supports metadata format placeholders such as
             ``"{variable_name}"`` and ``"{units}"``. If ``None``, a label is
             inferred from the data.
+        grouped : bool, str or list of str, optional
+            How to split the plotted layers when formatting ``label``. See
+            :meth:`format_string`. Default is ``True`` (a single label).
+        separator : str, optional
+            How to join repeated labels when ``grouped`` is not ``True``. See
+            :meth:`format_string`. Default is ``"auto"``.
         **kwargs
             Additional keyword arguments passed to
             :meth:`matplotlib.axes.Axes.set_xlabel`.
@@ -814,7 +829,7 @@ class Subplot:
                 label = "{variable_name} ({units})"
             else:
                 label = "{variable_name}"
-        label = self.format_string(label, axis="x")
+        label = self.format_string(label, grouped=grouped, axis="x", separator=separator)
         return self.ax.set_xlabel(label, **kwargs)
 
     @property
@@ -2329,8 +2344,17 @@ class Subplot:
 
     @chainable_method
     @schema.title.apply()
-    def title(self, label=None, unique=True, wrap=True, capitalize="auto", **kwargs):
-        """
+    def title(
+        self,
+        label=None,
+        unique=True,
+        grouped=True,
+        separator="auto",
+        wrap=True,
+        capitalize="auto",
+        **kwargs,
+    ):
+        r"""
         Add a title to the plot.
 
         Parameters
@@ -2341,12 +2365,26 @@ class Subplot:
         unique : bool, optional
             Whether to use unique metadata values from each Layer. If False,
             metadata values from all Layers are combined.
+        grouped : bool, str or list of str, optional
+            How to split the plotted layers before formatting the title.
+            If True (default), a single title is generated for all layers.
+            If False or ``"layer"``, the title is repeated once per layer.
+            If a metadata key (e.g. ``"variable_name"``) or list of keys,
+            the title is repeated once per distinct value of the key(s).
+            See :meth:`format_string`.
+        separator : str, optional
+            How to join repeated titles when ``grouped`` is not True. If
+            ``"auto"`` (default), they are joined as a human-readable list
+            (e.g. ``"a, b and c"``); otherwise this string is used, e.g.
+            ``"\n"`` to put each one on a new line.
         wrap : bool, optional
             Whether to wrap the title text. Default is True.
         capitalize : bool or str, optional
             Whether to capitalize the first letter of the title. Default is "auto".
             If "auto", capitalization is determined based on whether the title starts
             with a format key (e.g. "{variable_name}"), in which case it is capitalized.
+            When the title is repeated with an explicit ``separator``, each
+            repetition is capitalized.
         **kwargs
             Additional keyword arguments to pass to :func:`matplotlib.pyplot.title`.
         """
@@ -2354,7 +2392,17 @@ class Subplot:
             capitalize = label is not None and label[0] == "{"
         if label is None:
             label = self._default_title_template
-        label = self.format_string(label, unique)
+        blocks = self._format_blocks(label, unique, grouped)
+        if blocks is None:
+            label = self.format_string(label, unique)
+            if capitalize and label:
+                label = label[0].upper() + label[1:]
+        else:
+            if capitalize and separator != "auto":
+                blocks = [block[0].upper() + block[1:] if block else block for block in blocks]
+            label = join_blocks(blocks, separator)
+            if capitalize and label:
+                label = label[0].upper() + label[1:]
         if "fontsize" not in kwargs:
             if self.figure.rows * self.figure.columns >= 10:
                 scale_factor = 0.8
@@ -2363,8 +2411,6 @@ class Subplot:
             else:
                 scale_factor = 1.0
             kwargs["fontsize"] = schema.reference_fontsize * scale_factor
-        if capitalize and label:
-            label = label[0].upper() + label[1:]
         return self.ax.set_title(label, wrap=wrap, **kwargs)
 
     def set_title(self, label=None, **kwargs):
@@ -2410,13 +2456,18 @@ class Subplot:
             If False, the title will be duplicated by the number of subplots/
             layers - e.g. `"{variable} at {time}"` might be evaluated to
             `"temperature at 2023-01-01 00:00 and wind at 2023-01-01 00:00".
+            Can also be ``"layer"``, ``"subplot"`` or a metadata key (or list
+            of keys); see :meth:`Figure.format_string`.
+        separator : str, optional
+            How to join repeated titles when ``grouped`` is not True. If
+            ``"auto"`` (default), they are joined as a human-readable list.
         kwargs : dict, optional
             Keyword argument to :func:`matplotlib.pyplot.suptitle`.
         """
         self.figure.title(*args, **kwargs)
 
-    def format_string(self, string, unique=True, grouped=True, axis=None):
-        """
+    def format_string(self, string, unique=True, grouped=True, axis=None, separator="auto"):
+        r"""
         Format a string with metadata from the Subplot.
 
         Parameters
@@ -2427,20 +2478,50 @@ class Subplot:
         unique : bool, optional
             Whether to use unique metadata values from each Layer. If False,
             metadata values from all Layers are combined.
-        grouped : bool, optional
-            Whether to group metadata values from all Layers into a single
-            string. If False, metadata values from each Layer are listed
-            separately.
+        grouped : bool, str or list of str, optional
+            How to split the Layers before formatting.
+
+            - ``True`` (default): format the string once, with each metadata
+              key evaluating to a list of values across Layers, e.g.
+              ``"{variable_name} at {time:%H}"`` might give
+              ``"temperature and wind at 00"``.
+            - ``False`` or ``"layer"``: format the string once per Layer, e.g.
+              ``"temperature at 00 and wind at 00"``.
+            - A metadata key (e.g. ``"variable_name"``) or list of keys: group
+              the Layers by the value(s) of the key(s) and format the string
+              once per group. Layers within a group are combined as with
+              ``True``, so e.g. shaded and contoured temperature produce a
+              single repetition.
+            - ``"subplot"``: equivalent to ``True`` on a single Subplot.
         axis : str, optional
             The axis to format. If None, the format string will use the
             general metadata of the subplot.
+        separator : str, optional
+            How to join the repeated strings when ``grouped`` is not True. If
+            ``"auto"`` (default), they are joined as a human-readable list
+            (e.g. ``"a, b and c"``); otherwise this string is used as the
+            separator, e.g. ``"\n"`` to put each repetition on a new line.
         """
-        if not grouped:
-            return string_utils.list_to_human([
-                LayerFormatter(layer, axis=axis).format(string) for layer in self.layers
-            ])
-        else:
+        blocks = self._format_blocks(string, unique, grouped, axis)
+        if blocks is None:
             return SubplotFormatter(self, unique=unique, axis=axis).format(string)
+        return join_blocks(blocks, separator)
+
+    def _format_blocks(self, string, unique=True, grouped=True, axis=None):
+        """
+        Format ``string`` once per group of layers defined by ``grouped``.
+
+        Returns None if ``grouped`` describes a single, ungrouped rendering.
+        """
+        validate_grouped(grouped)
+        if grouped is True or grouped == "subplot":
+            return None
+        if grouped is False or grouped == "layer":
+            return [LayerFormatter(layer, axis=axis).format(string) for layer in self.layers]
+        return [
+            SubplotFormatter(self, unique=unique, axis=axis, layers=layers).format(string)
+            for layers in group_layers(self.layers, grouped, axis=axis)
+        ]
 
     def _pre_render(self):
         """Hook called by the figure before rendering; subclasses may create their axes or finalise layout."""

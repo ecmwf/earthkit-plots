@@ -495,11 +495,17 @@ class LayerFormatter(BaseFormatter):
 class SubplotFormatter(BaseFormatter):
     """Formatter of earthkit-plots `Subplots`, enabling convient titles and labels."""
 
-    def __init__(self, subplot, unique=True, axis=None):
+    def __init__(self, subplot, unique=True, axis=None, layers=None):
         self.subplot = subplot
         self.unique = unique
         self._layer_index = None
         self._axis = axis
+        self._layers = layers
+
+    @property
+    def layers(self):
+        """The layers to draw metadata from (all subplot layers unless a subset was given)."""
+        return self.subplot.layers if self._layers is None else self._layers
 
     def convert_field(self, value, conversion):
         f = super().convert_field
@@ -527,8 +533,7 @@ class SubplotFormatter(BaseFormatter):
             # Collect values without per-layer warnings; warn once only if no
             # layer carries the key at all.
             values = [
-                LayerFormatter(layer, axis=self._axis, issue_warnings=False).format_key(key)
-                for layer in self.subplot.layers
+                LayerFormatter(layer, axis=self._axis, issue_warnings=False).format_key(key) for layer in self.layers
             ]
             if all(v is None for v in values):
                 # For location, fall back to a single "Unknown location" sentinel
@@ -559,10 +564,11 @@ class SubplotFormatter(BaseFormatter):
 class FigureFormatter(BaseFormatter):
     """Formatter of earthkit-plots `Charts`, enabling convient titles and labels."""
 
-    def __init__(self, subplots, unique=True):
+    def __init__(self, subplots, unique=True, layers=None):
         self.subplots = subplots
         self.unique = unique
         self._layer_index = None
+        self._layers = layers
 
     def convert_field(self, value, conversion):
         f = super().convert_field
@@ -574,7 +580,17 @@ class FigureFormatter(BaseFormatter):
             return f(value, conversion)
 
     def format_key(self, key):
-        values = [SubplotFormatter(subplot).format_key(key) for subplot in self.subplots]
+        if self._layers is None:
+            formatters = [SubplotFormatter(subplot) for subplot in self.subplots]
+        else:
+            # Restrict each subplot to the requested layers, skipping subplots
+            # which contribute none of them.
+            formatters = []
+            for subplot in self.subplots:
+                layers = [layer for layer in self._layers if any(layer is sl for sl in subplot.layers)]
+                if layers:
+                    formatters.append(SubplotFormatter(subplot, layers=layers))
+        values = [formatter.format_key(key) for formatter in formatters]
         values = [item for sublist in values for item in sublist]
         return values
 
@@ -595,6 +611,68 @@ class FigureFormatter(BaseFormatter):
         else:
             value = f(value, format_spec)
         return value
+
+
+GROUPED_UNITS = ("layer", "subplot")
+
+
+def validate_grouped(grouped):
+    """Check that a ``grouped`` argument is a bool, a string or a list of strings."""
+    if isinstance(grouped, bool) or isinstance(grouped, str):
+        return
+    if isinstance(grouped, (list, tuple)) and grouped and all(isinstance(k, str) for k in grouped):
+        if any(k in GROUPED_UNITS for k in grouped):
+            raise ValueError(f"'layer' and 'subplot' cannot be combined with other keys in grouped={grouped!r}")
+        return
+    raise TypeError(f"grouped must be a bool, a metadata key or a list of metadata keys; got {grouped!r}")
+
+
+def group_layers(layers, keys, axis=None):
+    """
+    Split layers into groups sharing the same formatted value of metadata keys.
+
+    Parameters
+    ----------
+    layers : list of Layer
+        The layers to group.
+    keys : str or list of str
+        The metadata key(s) to group by, e.g. ``"variable_name"``. The special
+        value ``"layer"`` puts every layer in its own group.
+    axis : str, optional
+        The axis to extract metadata for (passed to :class:`LayerFormatter`).
+
+    Returns
+    -------
+    list of list of Layer
+        The groups, ordered by first appearance.
+    """
+    if keys == "layer":
+        return [[layer] for layer in layers]
+    if isinstance(keys, str):
+        keys = [keys]
+    template = "\x1f".join("{" + key + "}" for key in keys)
+    groups = {}
+    for layer in layers:
+        group_id = LayerFormatter(layer, axis=axis, issue_warnings=False).format(template)
+        groups.setdefault(group_id, []).append(layer)
+    return list(groups.values())
+
+
+def join_blocks(blocks, separator="auto"):
+    """
+    Join repeated renderings of a format string.
+
+    Parameters
+    ----------
+    blocks : list of str
+        The rendered strings.
+    separator : str, optional
+        The string to join with. If ``"auto"`` (default), the blocks are joined
+        as a human-readable list, e.g. ``"a, b and c"``.
+    """
+    if separator == "auto":
+        return string_utils.list_to_human(blocks)
+    return separator.join(blocks)
 
 
 class TimeFormatter:
