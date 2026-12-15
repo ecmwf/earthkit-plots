@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import re
+
 
 def list_to_human(iterable, conjunction="and", oxford_comma=False):
     """
@@ -131,16 +133,18 @@ def magnitude_string_from_components(u_name, v_name):
         (rf"^[uv]{SEP}component{SEP}of{SEP}(.+)", r"\1"),
         # "X U component" / "X_u_component" -> "X"
         (rf"(.+?){SEP}[uv]{SEP}component$", r"\1"),
+        # "X U Y component" -> "X Y", e.g. "100 metre U wind component" -> "100 metre wind"
+        (rf"^(.*?){SEP}?\b[uv]{SEP}(.+?){SEP}component$", r"\1 \2"),
         # "eastward_X" / "northward_X" (with underscore/hyphen/space) -> "X"
         (rf"(?:eastward|northward){SEP}(.+)", r"\1"),
         # "eastwardX" / "northwardX" (no separator) -> "X"
         (r"^(?:eastward|northward)(.+)", r"\1"),
         # "X eastward" / "X northward" / "X_eastward" -> "X"
         (rf"(.+?){SEP}(?:eastward|northward)$", r"\1"),
-        # "uX" / "vX" where X is digits (like u10, v10) -> "wind speed"
-        (r"^[uv](\d+)$", r"wind speed"),
-        # "Xu" / "Xv" where X is digits (like 10u, 10v) -> "wind speed"
-        (r"^(\d+)[uv]$", r"wind speed"),
+        # "uX" / "vX" where X is digits (like u10, v10) -> "Xm wind"
+        (r"^[uv](\d+)$", r"\1m wind"),
+        # "Xu" / "Xv" where X is digits (like 10u, 10v) -> "Xm wind"
+        (r"^(\d+)[uv]$", r"\1m wind"),
     ]
 
     magnitude = None
@@ -189,3 +193,60 @@ def magnitude_string_from_components(u_name, v_name):
         magnitude = f"{u_name} and {v_name}"
 
     return magnitude
+
+
+#: Matches a leading height qualifier such as "100 metre ", "10m " or "2 meters ".
+_HEIGHT_PREFIX = re.compile(r"^(\d+(?:\.\d+)?)\s*(?:m|metres?|meters?)\b\s*(.*)$", re.IGNORECASE)
+
+
+def vector_name(u_name, v_name, height=None):
+    """
+    Get a human-readable name for a vector field from its component names.
+
+    The name describes the magnitude of the vector (e.g. "wind speed"), with
+    any height qualifier moved to the end, so that equivalent data encoded
+    differently get the same name; for example, a GRIB1 "100 metre U wind
+    component" and a GRIB2 "U component of wind" at 100 m above ground are both
+    named "Wind speed at 100m".
+
+    Parameters
+    ----------
+    u_name : str
+        The name of the U component.
+    v_name : str
+        The name of the V component.
+    height : float, optional
+        The height of the data above ground in metres, used if the component
+        names do not contain a height.
+
+    Returns
+    -------
+    str or None
+        The vector name, or None if no common name could be found.
+
+    Examples
+    --------
+    >>> vector_name("100 metre U wind component", "100 metre V wind component")
+    'Wind speed at 100m'
+    >>> vector_name("U component of wind", "V component of wind", height=100)
+    'Wind speed at 100m'
+    >>> vector_name("U component of wind", "V component of wind")
+    'Wind speed'
+    """
+    if not u_name or not v_name:
+        return None
+    magnitude = magnitude_string_from_components(u_name, v_name)
+    if magnitude == f"{u_name} and {v_name}":
+        return None
+
+    match = _HEIGHT_PREFIX.match(magnitude)
+    if match and match.group(2):
+        height, magnitude = float(match.group(1)), match.group(2)
+
+    if magnitude.split()[-1] == "wind":
+        magnitude += " speed"
+
+    name = magnitude[0].upper() + magnitude[1:]
+    if height is not None:
+        name += f" at {float(height):g}m"
+    return name

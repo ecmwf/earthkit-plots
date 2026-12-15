@@ -905,6 +905,38 @@ def _validate_uv_grids(u_source: Any, v_source: Any) -> None:
         )
 
 
+#: Level types (GRIB typeOfLevel / earthkit-data vertical.level_type) whose
+#: level is a height above ground in metres.
+_HEIGHT_ABOVE_GROUND_LEVEL_TYPES = ("heightAboveGround", "height_above_ground_level")
+
+
+def _vector_name(source: Any) -> str | None:
+    """Infer a name such as "Wind speed at 100m" from a vector source's metadata."""
+    import re
+
+    from earthkit.plots.utils.string_utils import vector_name
+
+    for key in ("long_name", "name", "standard_name", "short_name"):
+        names = source.metadata(key, default=None)
+        if isinstance(names, (list, tuple)) and len(names) == 2 and all(isinstance(n, str) for n in names):
+            break
+        # A single name (e.g. from a u-only source): pair it with its v counterpart
+        if isinstance(names, str) and re.search(r"\bu\b", names, flags=re.IGNORECASE):
+            names = (names, re.sub(r"\b(u|U)\b", lambda m: "v" if m.group(1) == "u" else "V", names))
+            break
+    else:
+        return None
+
+    height = None
+    level_type = source.metadata("typeOfLevel", default=None) or source.metadata("vertical.level_type", default=None)
+    if level_type in _HEIGHT_ABOVE_GROUND_LEVEL_TYPES:
+        height = source.metadata("level", default=None)
+        if isinstance(height, (list, tuple)):
+            height = height[0] if len(set(height)) == 1 else None
+
+    return vector_name(*names, height=height)
+
+
 def extract_plottables_vector_2D(
     subplot: Any,
     method_name: str,
@@ -980,21 +1012,13 @@ def extract_plottables_vector_2D(
     # Step 1.5: Infer a sensible variable name for the vector field.
     # The source may carry long_name like "U component of wind" (single-arg path
     # with a u-only FieldList) or a list ["U component of wind", "V component of
-    # wind"] (single-arg path with a combined FieldList). Strip the component
-    # prefix to get a clean name like "wind".
+    # wind"] (single-arg path with a combined FieldList). Derive a magnitude name
+    # with any height qualifier, e.g. "Wind speed at 100m", so that equivalent
+    # data encoded differently (e.g. GRIB1 100u vs GRIB2 u at 100 m) match.
     if "long_name" not in (metadata or {}):
-        import re as _re
-
-        existing_raw = source.metadata("long_name") or source.metadata("standard_name") or source.metadata("name") or ""
-        # Unwrap lists: take the first element (the U-component name).
-        if isinstance(existing_raw, list):
-            existing = existing_raw[0] if existing_raw else ""
-        else:
-            existing = existing_raw
-        # Strip "U/V component of " phrasing, e.g. "U component of wind" -> "wind"
-        cleaned = _re.sub(r"\b[uv]\s+component\s+of\s+", "", existing, flags=_re.IGNORECASE).strip()
-        if cleaned and cleaned.lower() != existing.lower():
-            source._metadata_resolver.user_metadata["long_name"] = cleaned
+        name = _vector_name(source)
+        if name:
+            source._metadata_resolver.user_metadata["long_name"] = name
 
     # Step 2: Inject subplot-level plot kwargs.
     kwargs = {**subplot._plot_kwargs(source), **kwargs}

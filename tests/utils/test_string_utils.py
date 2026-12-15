@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import pytest
+
 from earthkit.plots.utils import string_utils
 
 
@@ -98,3 +100,38 @@ def test_magnitude_string_from_components_not_wind():
     u_name = "u_component_of_bananas"
     v_name = "v_component_of_bananas"
     assert string_utils.magnitude_string_from_components(u_name, v_name) == "bananas"
+
+
+def test_magnitude_string_from_components_name_between_component():
+    u_name = "100 metre U wind component"
+    v_name = "100 metre V wind component"
+    assert string_utils.magnitude_string_from_components(u_name, v_name) == "100 metre wind"
+
+
+def test_magnitude_string_from_components_short_names_keep_height():
+    assert string_utils.magnitude_string_from_components("100u", "100v") == "100m wind"
+    assert string_utils.magnitude_string_from_components("u10", "v10") == "10m wind"
+
+
+@pytest.mark.parametrize(
+    "u_name, v_name, height",
+    [
+        ("100 metre U wind component", "100 metre V wind component", None),
+        ("U component of wind", "V component of wind", 100),
+        ("100u", "100v", None),
+        ("100m u-component of wind", "100m v-component of wind", None),
+    ],
+)
+def test_vector_name_equivalent_encodings(u_name, v_name, height):
+    assert string_utils.vector_name(u_name, v_name, height=height) == "Wind speed at 100m"
+
+
+def test_vector_name_without_height():
+    assert string_utils.vector_name("U component of wind", "V component of wind") == "Wind speed"
+    assert (
+        string_utils.vector_name("eastward_sea_water_velocity", "northward_sea_water_velocity") == "Sea water velocity"
+    )
+
+
+def test_vector_name_no_common_name():
+    assert string_utils.vector_name("foo", "bar") is None
