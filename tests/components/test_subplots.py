@@ -63,3 +63,43 @@ def test_resolve_style_method_auto_without_match(monkeypatch):
     method, style_arg = subplot._resolve_style_method("source", "auto", None)
     assert method == subplot.pcolormesh
     assert style_arg == "auto"
+
+
+def test_axes_kwargs_hook_used_for_axes_creation():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib.axes import Axes
+
+    class _MyAxes(Axes):
+        name = "my_test_axes"
+
+    class _Custom(subplots.Subplot):
+        def _axes_kwargs(self):
+            return {**super()._axes_kwargs(), "axes_class": _MyAxes}
+
+    plain = subplots.Subplot(facecolor="red")
+    assert plain._axes_kwargs() == {"facecolor": "red"}
+    assert plain.ax.get_facecolor()[0] == 1.0
+    assert isinstance(_Custom().ax, _MyAxes)
+
+
+def test_plain_subplot_pre_render_is_noop():
+    import earthkit.plots as ekp
+
+    figure = ekp.Figure(rows=1, columns=1)
+    sp = figure.add_subplot(0, 0)
+    assert sp._pre_render() is None
+    assert sp._ax is None
+
+
+def test_figure_render_with_mixed_subplots(tmp_path):
+    import earthkit.plots as ekp
+
+    figure = ekp.Figure(rows=1, columns=3)
+    plain = figure.add_subplot(0, 0)
+    hodo = figure.add_hodograph(0, 1)
+    figure.add_skewt(0, 2)
+    figure.save(tmp_path / "mixed.png")
+    assert hodo._ax is not None
+    assert plain is not None

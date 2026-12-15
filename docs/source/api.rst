@@ -71,8 +71,46 @@ Styles
    load_style
    list_styles
 
+Thermodynamic diagrams
+----------------------
+
+Thermodynamic diagrams are an experimental feature and their API may change.
+See the tutorials for :doc:`tephigrams <examples/examples/thermodynamic/thermodynamic-tephigram>`,
+:doc:`Skew-T diagrams <examples/examples/thermodynamic/thermodynamic-skewt>`,
+:doc:`emagrams <examples/examples/thermodynamic/thermodynamic-emagram>` and
+:doc:`grids of diagrams <examples/examples/thermodynamic/thermodynamic-grids>`.
+
+Diagrams
+~~~~~~~~
+
+.. currentmodule:: earthkit.plots.thermodynamic
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   Tephigram
+   SkewT
+   Emagram
+   Hodograph
+
+Configuration and panels
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: earthkit.plots.thermodynamic
+
+.. autosummary::
+   :toctree: generated
+   :nosignatures:
+
+   ThermoGrid
+   LineFamily
+   SidePanel
+
 Metadata
 --------
+
+.. currentmodule:: earthkit.plots
 
 .. autosummary::
    :toctree: generated

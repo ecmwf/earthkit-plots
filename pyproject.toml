@@ -51,6 +51,7 @@ optional-dependencies.regridding = [
 ]
 optional-dependencies.test = [
   "earthkit-geo~=1.0",
+  "earthkit-meteo>=1.4.0",
   "healpy",
   "nbconvert",
   "nbformat",
@@ -59,6 +60,9 @@ optional-dependencies.test = [
   "pytest-cov",
   "pytest-forked",
   "pytest-timeout"
+]
+optional-dependencies.thermo = [
+  "earthkit-meteo>=1.4.0"
 ]
 readme = "README.md"
 requires-python = ">=3.10"
