@@ -51,6 +51,47 @@ def _coerce_to_timedelta(value):
     raise TypeError(f"Cannot convert {type(value).__name__!r} to timedelta")
 
 
+# ecCodes stepUnits codes -> timedelta unit length (hours is the default).
+_STEP_UNITS = {
+    0: datetime.timedelta(minutes=1),
+    1: datetime.timedelta(hours=1),
+    2: datetime.timedelta(days=1),
+    10: datetime.timedelta(hours=3),
+    11: datetime.timedelta(hours=6),
+    12: datetime.timedelta(hours=12),
+    13: datetime.timedelta(seconds=1),
+}
+
+
+def _unique(value):
+    """Collapse a list/tuple of equal values to one value; differing -> None."""
+    if isinstance(value, (list, tuple)):
+        unique = set(value)
+        return unique.pop() if len(unique) == 1 else None
+    return value
+
+
+def time_range_start(source):
+    """
+    Return the start of a source's valid time range as a lead-time timedelta.
+
+    Fields valid over a period (accumulations, time-max/min/mean, ...) have an
+    ecCodes ``startStep`` different from ``endStep``. Returns None for
+    instantaneous fields, when the keys are missing, or (for multi-field
+    sources) when the fields disagree.
+    """
+    try:
+        start = _unique(source.metadata("startStep", default=None))
+        end = _unique(source.metadata("endStep", default=None))
+        if start is None or end is None or start == end:
+            return None
+        units = _unique(source.metadata("stepUnits", default=None))
+        unit = _STEP_UNITS.get(units, _STEP_UNITS[1])
+        return float(start) * unit
+    except Exception:
+        return None
+
+
 def format_timedelta(value, spec):
     """Format a timedelta using earthkit-plots timedelta specs.
 
@@ -426,8 +467,13 @@ class LayerFormatter(BaseFormatter):
                     else None
                 )
                 style_units = getattr(self.layer.style, "units", None) if self.layer.style is not None else None
+                units_label = getattr(self.layer.style, "_units_label", None) if self.layer.style is not None else None
                 if axis_specific_units is not None:
                     value = [f"__units__{axis_specific_units}"]
+                elif units_label is not None:
+                    # An explicit units label is used verbatim, without parsing
+                    # it as units (which would drop e.g. a "10^-3" multiplier)
+                    value = [units_label]
                 elif style_units:
                     value = [f"__units__{style_units}"]
                 else:
@@ -611,7 +657,9 @@ class TimeFormatter:
 
     def __init__(self, times, time_zone=None):
         # Accept a Source (or any object with a .datetime() method) directly.
+        self._source = None
         if hasattr(times, "datetime") and callable(times.datetime):
+            self._source = times
             times = times.datetime()
         if not isinstance(times, (list, tuple)):
             times = [times]
@@ -689,9 +737,14 @@ class TimeFormatter:
         lead_times = []
         for time in self.times:
             # Prefer an explicit step/lead_time value.
-            step = time.get("lead_time") or time.get("time.step")
-            if step is not None:
-                lead_times.append(_coerce_to_timedelta(step))
+            step = time.get("lead_time")
+            if step is None:
+                step = time.get("time.step")
+            # Multi-field sources (e.g. u/v vector pairs) carry one step per field
+            steps = step if isinstance(step, (list, tuple)) else [step]
+            steps = [_coerce_to_timedelta(s) for s in steps if s is not None]
+            if steps:
+                lead_times.extend(steps)
                 continue
             btime = self._named_time(time, "base_time")
             vtime = self._named_time(time, "valid_time")
@@ -721,6 +774,14 @@ class TimeFormatter:
             result = lead_times
 
         return result
+
+    @property
+    def start_lead_time(self):
+        """The start of the lead-time range for fields valid over a period, else None."""
+        if self._source is not None:
+            return time_range_start(self._source)
+        starts = [t.get("start_lead_time") for t in self.times]
+        return _unique(starts) if all(s is not None for s in starts) else None
 
 
 def format_month(data):
