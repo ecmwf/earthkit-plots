@@ -250,8 +250,10 @@ class Style:
     #     pass
 
     def __eq__(self, other):
-        keys = ["_name", "_levels", "_colors"]
-        return compare_attributes(self, other, keys)
+        keys = ["_name", "_levels"]
+        return compare_attributes(self, other, keys) and _colors_to_hex(self._colors) == _colors_to_hex(
+            getattr(other, "_colors", None)
+        )
 
     def _get_config(self):
         """Return a dict of constructor kwargs representing the current state."""
@@ -404,8 +406,10 @@ class Style:
             A dictionary containing the style's properties.
         """
         return {
+            "type": type(self).__name__,
+            "name": self._name,
             "levels": self._levels.to_dict(),
-            "colors": self._colors,
+            "colors": _colors_to_hex(self._colors),
             "vmin": self._vmin,
             "vmax": self._vmax,
             "extend": self.extend,
@@ -1598,6 +1602,35 @@ DEFAULT_VECTOR_STYLE = Vector()
 _STYLE_KWARGS = list(set(inspect.getfullargspec(Style)[0] + inspect.getfullargspec(Contour)[0]))
 
 _OVERRIDE_KWARGS = ["labels"]
+
+
+def _color_to_hex(color):
+    """Convert a single colour to a hex string, keeping alpha only if not opaque."""
+    if isinstance(color, np.ndarray):
+        color = tuple(color.tolist())
+    if not mpl.colors.is_color_like(color):
+        return color
+    rgba = mpl.colors.to_rgba(color)
+    return mpl.colors.to_hex(rgba, keep_alpha=rgba[3] != 1)
+
+
+def _colors_to_hex(colors):
+    """
+    Return a JSON-serialisable representation of a `Style`'s colours.
+
+    Lists of colours become lists of hex strings. Colormaps become their
+    names; strings (e.g. colormap names) and `None` are returned unchanged.
+    """
+    if isinstance(colors, mpl.colors.Colormap):
+        return colors.name
+    if isinstance(colors, str) or colors is None:
+        return colors
+    if isinstance(colors, (list, tuple, np.ndarray)):
+        if mpl.colors.is_color_like(colors) and not isinstance(colors, np.ndarray):
+            # A single RGB(A) tuple rather than a list of colours
+            return _color_to_hex(colors)
+        return [_color_to_hex(c) for c in colors]
+    return colors
 
 
 def compare_attributes(self, other, keys):
