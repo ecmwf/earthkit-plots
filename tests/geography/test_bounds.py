@@ -59,7 +59,9 @@ def test_BoundingBox_to_bbox():
     new_bbox = bbox.to_bbox(ccrs.LambertAzimuthalEqualArea())
     assert new_bbox.x_min == pytest.approx(-2390669)
     assert new_bbox.x_max == pytest.approx(3763307)
-    assert new_bbox.y_min == pytest.approx(3715828)
+    # Edge-densified extent: the bottom edge (lat 34) bows below its corners in
+    # LAEA, so the true minimum (~3708612 from dense sampling) lies mid-edge.
+    assert new_bbox.y_min == pytest.approx(3708740)
     assert new_bbox.y_max == pytest.approx(7690470)
     assert new_bbox.crs == ccrs.LambertAzimuthalEqualArea()
 

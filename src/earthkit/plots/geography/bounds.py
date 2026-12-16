@@ -178,10 +178,20 @@ class BoundingBox:
             )
             if is_global_cylindrical:
                 # ``edge_x`` are degrees here (source is a lon/lat cylindrical
-                # CRS); this counts how many 360° wraps cartopy folded away.
-                wraps = np.round((edge_x + 180.0) / 360.0 - 0.5)
+                # CRS). Projected x is linear in longitude, measured from the
+                # target's central longitude - so the seam is at
+                # ``lon_0 ± 180``, not necessarily at ±180 (e.g. a 0-360
+                # domain is optimised onto ``PlateCarree(central_longitude=180)``,
+                # whose seam is at 0/360). Compute where each point *should*
+                # land given its unwrapped longitude, then shift the projected
+                # x by however many whole world-widths cartopy folded away.
+                # Rounding to the nearest world-width also resolves points
+                # sitting exactly on the seam to the side the input implies.
+                src_lon0 = source_crs.proj4_params.get("lon_0", 0.0)
+                tgt_lon0 = target_crs.proj4_params.get("lon_0", 0.0)
+                expected = (edge_x + src_lon0 - tgt_lon0) * world_width / 360.0
                 with np.errstate(invalid="ignore"):
-                    px = px + wraps * world_width
+                    px = px + np.round((expected - px) / world_width) * world_width
 
         # Points that cannot be represented in the target CRS come back as NaN;
         # they carry no information about the extent, so drop them rather than
