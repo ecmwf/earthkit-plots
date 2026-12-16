@@ -185,6 +185,15 @@ class Levels:
         such as anomalies.
     """
 
+    def to_dict(self):
+        return {
+            "levels": self._levels,
+            "step": self._step,
+            "reference": self._reference,
+            "divergence_point": self._divergence_point,
+            "categorical": self._categorical,
+        }
+
     @classmethod
     def from_config(cls, config):
         if isinstance(config, str):

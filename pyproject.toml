@@ -40,6 +40,9 @@ dynamic = [
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 name = "earthkit-plots"
+optional-dependencies.akima = [
+  "scipy>=1.8"
+]
 optional-dependencies.geocoding = [
   "reverse-geocode"
 ]
