@@ -107,6 +107,7 @@ Have a feature request or found a bug? Feel free to open an
    styles-gallery
    domains-gallery
    api
+   examples/migration/migration.ipynb
 
 
 .. toctree::

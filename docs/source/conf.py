@@ -200,6 +200,15 @@ nbsphinx_thumbnails = {
     "examples/examples/thermodynamic/thermodynamic-skewt": "_static/thumbnails/thermodynamic-skewt.png",
     "examples/examples/thermodynamic/thermodynamic-emagram": "_static/thumbnails/thermodynamic-emagram.png",
     "examples/examples/thermodynamic/thermodynamic-grids": "_static/thumbnails/thermodynamic-grids.png",
+    "examples/migration/01-introduction": "_static/thumbnails/migration-01-introduction.png",
+    "examples/migration/02-projections-domains-ancillary": "_static/thumbnails/migration-02-projections-domains-ancillary.png",
+    "examples/migration/03-contours": "_static/thumbnails/migration-03-contours.png",
+    "examples/migration/04-grid-cells": "_static/thumbnails/migration-04-grid-cells.png",
+    "examples/migration/05-wind-arrows": "_static/thumbnails/migration-05-wind-arrows.png",
+    "examples/migration/06-ensemble-plots": "_static/thumbnails/migration-06-ensemble-plots.png",
+    "examples/migration/07-point-data": "_static/thumbnails/migration-07-point-data.png",
+    "examples/migration/08-thermodynamic-diagrams": "_static/thumbnails/migration-08-thermodynamic-diagrams.png",
+    "examples/migration/09-key-differences": "_static/thumbnails/migration-09-key-differences.png",
 }
 
 # intersphinx configuration
