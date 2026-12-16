@@ -15,20 +15,73 @@ styles:
   TOTAL_PRECIPITATION_IN_MM:
     name: precipitation-mm
     type: Style
-    colors: turbo
+    colors:
+    - '#ffffe0'
+    - '#daf7e1'
+    - '#c3ebde'
+    - '#b1dfdb'
+    - '#a1d1d7'
+    - '#93c4d2'
+    - '#85b7ce'
+    - '#79a9c9'
+    - '#6d9cc4'
+    - '#618fbf'
+    - '#5681b9'
+    - '#4a74b4'
+    - '#3e67ae'
+    - '#305ba9'
+    - '#1f4ea3'
+    - '#00429d'
+    levels: [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0]
     extend: max
     units: mm
 
   TOTAL_PRECIPITATION_IN_M:
     name: precipitation-m
     type: Style
-    colors: ["white", "#84BCDC", "#08306B"]
+    colors:
+    - '#ffffe0'
+    - '#daf7e1'
+    - '#c3ebde'
+    - '#b1dfdb'
+    - '#a1d1d7'
+    - '#93c4d2'
+    - '#85b7ce'
+    - '#79a9c9'
+    - '#6d9cc4'
+    - '#618fbf'
+    - '#5681b9'
+    - '#4a74b4'
+    - '#3e67ae'
+    - '#305ba9'
+    - '#1f4ea3'
+    - '#00429d'
+    levels: [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0]
     extend: max
     units: m
+    scale_factor: 1000
+    units_label: '$10^{-3}\,m$'
 
   TOTAL_PRECIPITATION_IN_KG_M-2:
     name: precipitation-kg-m2
     type: Style
-    colors: turbo
+    colors:
+    - '#ffffe0'
+    - '#daf7e1'
+    - '#c3ebde'
+    - '#b1dfdb'
+    - '#a1d1d7'
+    - '#93c4d2'
+    - '#85b7ce'
+    - '#79a9c9'
+    - '#6d9cc4'
+    - '#618fbf'
+    - '#5681b9'
+    - '#4a74b4'
+    - '#3e67ae'
+    - '#305ba9'
+    - '#1f4ea3'
+    - '#00429d'
+    levels: [0, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.0, 10.0, 20.0]
     extend: max
     units: kg m-2

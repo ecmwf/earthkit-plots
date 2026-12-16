@@ -19,6 +19,15 @@ from earthkit.plots.schemas import schema
 _ureg = None
 
 
+#: Units which can be treated as equivalent to another unit when a direct
+#: conversion is impossible or the unit is unrecognised.
+UNIT_STR_ALIASES = {
+    # Water mass per unit area is equivalent to water depth in mm (assuming a
+    # water density of 1000 kg m-3).
+    "kg m-2": "mm",
+}
+
+
 def _get_ureg():
     """Return the shared UnitRegistry, creating it (and registering formatters) on first call."""
     global _ureg
@@ -91,9 +100,6 @@ def _format_unit_simple_impl(unit, registry, **options):
     return latex_string
 
 
-UNIT_STR_ALIASES = {"(0 - 1)": "percent"}
-
-
 def _pintify(unit_str):
     if unit_str is None:
         unit_str = "dimensionless"
@@ -103,12 +109,16 @@ def _pintify(unit_str):
         # TODO: Consider whether we should instead be using the units wrapper object directly
         unit_str = str(unit_str)
 
-    if unit_str in UNIT_STR_ALIASES:
-        unit_str = UNIT_STR_ALIASES[unit_str]
+    result = _parse_units(unit_str)
+    # Only fall back to an alias if the units could not be parsed into
+    # meaningful units, so that valid units (e.g. "kg m-2") keep their own label
+    if unit_str in UNIT_STR_ALIASES and (isinstance(result, str) or result.dimensionless):
+        result = _parse_units(UNIT_STR_ALIASES[unit_str])
+    return result
 
-    # Replace spaces with dots
-    unit_str = unit_str.replace(" ", ".")
 
+def _parse_units(unit_str):
+    """Parse a unit string into pint units, returning the (normalised) string on failure."""
     # Insert ^ between characters and numbers (including negative numbers)
     unit_str = re.sub(r"([a-zA-Z])(-?\d+)", r"\1^\2", unit_str)
 
@@ -133,12 +143,6 @@ TEMPERATURE_ANOM_UNITS = [
 ]
 
 
-#: Unit equivalences.
-UNIT_EQUIVALENCE = {
-    "kg m-2": "mm",
-}
-
-
 def are_equal(unit_1, unit_2):
     """
     Check if two units are equivalent.
@@ -150,7 +154,9 @@ def are_equal(unit_1, unit_2):
     unit_2 : str
         The second unit.
     """
-    return _pintify(unit_1) == _pintify(unit_2)
+    from earthkit.utils.units import are_equal as _are_equal
+
+    return _are_equal(unit_1, unit_2)
 
 
 def anomaly_equivalence(units):
@@ -180,23 +186,50 @@ def convert(data, source_units, target_units):
         The units of the data.
     target_units : str
         The units to convert to.
+
+    Raises
+    ------
+    ValueError
+        If the data cannot be converted, e.g. the units are incompatible or unrecognised.
     """
-    source_units = _pintify(source_units)
-    target_units = _pintify(target_units)
+    from earthkit.utils.units import convert_array
 
     try:
-        result = (data * source_units).to(target_units).magnitude
+        return convert_array(data, target_units=target_units, source_units=source_units, errors="raise")
     except ValueError as err:
-        for units in UNIT_EQUIVALENCE:
-            if source_units == _pintify(units):
-                try:
-                    equal_units = _pintify(UNIT_EQUIVALENCE[units])
-                    result = (data * equal_units).to(target_units)
-                except ValueError:
-                    raise err
-                else:
-                    break
-    return result
+        # The units may be incompatible but have a known equivalent which is
+        # compatible, e.g. "kg m-2" of water can be treated as "mm"
+        source_alias = _get_alias(source_units)
+        target_alias = _get_alias(target_units)
+        candidates = [
+            (source_alias, target_units),
+            (source_units, target_alias),
+            (source_alias, target_alias),
+        ]
+        for alt_source, alt_target in candidates:
+            if alt_source is None or alt_target is None:
+                continue
+            try:
+                return convert_array(data, target_units=alt_target, source_units=alt_source, errors="raise")
+            except ValueError:
+                continue
+        raise err
+
+
+def _get_alias(units):
+    """Return the equivalent unit from ``UNIT_STR_ALIASES`` for ``units``, or None."""
+    if units is None:
+        return None
+    units = str(units)
+    if units in UNIT_STR_ALIASES:
+        return UNIT_STR_ALIASES[units]
+    for alias, equivalent in UNIT_STR_ALIASES.items():
+        try:
+            if are_equal(units, alias):
+                return equivalent
+        except Exception:
+            continue
+    return None
 
 
 def format_units(units, format=None):

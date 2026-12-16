@@ -143,3 +143,23 @@ class TestRcParamsIsolation:
         fig = figures.Figure(rows=1, columns=1)
         fig._exit_style_context()
         fig._exit_style_context()  # second call must be a no-op
+
+
+def _gridliners(ax):
+    from cartopy.mpl.gridliner import Gridliner
+
+    return [a for a in ax.get_children() if isinstance(a, Gridliner)]
+
+
+def test_gridlines_with_non_map_subplot():
+    fig = figures.Figure(rows=1, columns=2)
+    ekp_map = fig.add_map(row=0, column=0)
+    fig.add_subplot(row=0, column=1)
+    fig.gridlines()
+    assert len(_gridliners(ekp_map.ax)) == 1
+
+
+def test_gridlines_without_maps():
+    fig = figures.Figure(rows=1, columns=1)
+    fig.add_subplot()
+    fig.gridlines()

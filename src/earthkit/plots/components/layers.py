@@ -129,6 +129,8 @@ class Layer:
             return metadata.labels.DEFAULT_NO_TIME_TITLE
         if all(source.metadata("type", default="an") == "an" for source in self.sources):
             template = metadata.labels.DEFAULT_ANALYSIS_TITLE
+        elif any(metadata.formatters.time_range_start(source) is not None for source in self.sources):
+            template = metadata.labels.DEFAULT_FORECAST_RANGE_TITLE
         else:
             template = metadata.labels.DEFAULT_FORECAST_TITLE
         return template

@@ -18,13 +18,12 @@ import os
 import matplotlib
 import matplotlib.pyplot as plt
 
-from earthkit.plots import frames, styles
+from earthkit.plots import climatology, frames, geo, styles, timeseries
 from earthkit.plots.frames import Batch, Browser
 from earthkit.plots.components.figures import Figure
 from earthkit.plots.components.subplots import Subplot
 from earthkit.plots.definitions import DEFAULT_STYLES_DIR, FONTS_DIR
-from earthkit.plots.namespaces import climatology, geo, timeseries
-from earthkit.plots.quickplot import quickplot
+from earthkit.plots.quickplot import quickplot, plot
 from earthkit.plots.schemas import schema
 from earthkit.plots.styles import Style
 from earthkit.plots.styles.auto import list_styles, load_style
@@ -55,6 +54,10 @@ __all__ = [
     "TimeSeries",
     "climatology",
     "Climatology",
+    "Tephigram",
+    "Hodograph",
+    "SkewT",
+    "Emagram",
     "quickplot",
 ]
 
@@ -93,4 +96,12 @@ def __getattr__(name):
         from earthkit.plots.temporal.climatology import Climatology
 
         return Climatology
+    if name in ("Tephigram", "SkewT", "Emagram"):
+        from earthkit.plots.thermodynamic import diagrams
+
+        return getattr(diagrams, name)
+    if name == "Hodograph":
+        from earthkit.plots.thermodynamic.hodograph import Hodograph
+
+        return Hodograph
     raise AttributeError(f"module 'earthkit.plots' has no attribute {name!r}")

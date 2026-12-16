@@ -40,7 +40,7 @@ from earthkit.plots.utils import string_utils
 DEFAULT_SINGLE_SIZE = (7, 8)
 
 
-def _build_tick_formatter(format_spec: str):
+def build_tick_formatter(format_spec: str):
     """
     Return a matplotlib-compatible tick formatter callable for *format_spec*.
 
@@ -291,7 +291,7 @@ class Subplot:
             return
 
         mpl_axis = self.ax.xaxis if axis == "x" else self.ax.yaxis
-        mpl_axis.set_major_formatter(FuncFormatter(_build_tick_formatter(format_spec)))
+        mpl_axis.set_major_formatter(FuncFormatter(build_tick_formatter(format_spec)))
 
     @property
     def crs(self):
@@ -451,12 +451,20 @@ class Subplot:
         """The underlying :class:`matplotlib.figure.Figure` object."""
         return self.figure.fig
 
+    def _axes_kwargs(self):
+        """
+        Keyword arguments passed to ``add_subplot`` when the axes are created.
+
+        Subclasses may extend this, e.g. to set ``axes_class``.
+        """
+        return dict(self._ax_kwargs)
+
     @property
     def ax(self):
         """The underlying :class:`matplotlib.axes.Axes` object."""
         if self._ax is None:
             subspec = self.figure.gridspec[self.row, self.column]
-            self._ax = self.figure.fig.add_subplot(subspec, **self._ax_kwargs)
+            self._ax = self.figure.fig.add_subplot(subspec, **self._axes_kwargs())
             if self._x_tick_format_spec is not None:
                 self._apply_tick_formatter("x")
             if self._y_tick_format_spec is not None:
@@ -1422,21 +1430,29 @@ class Subplot:
 
     def quickplot(self, data, style="auto", units=None, **kwargs):
         """
-        Generate a convenient plot from the given data with optional grouping.
+        Auto-detect the best plot type and render the data.
+
+        Like :meth:`plot`, this inspects the data metadata to choose the most
+        appropriate method (e.g. :meth:`contourf`, :meth:`grid_cells`,
+        :meth:`pcolormesh`). In addition, it passes any ``x``, ``y`` and
+        ``metadata`` keyword arguments through to source detection and applies
+        the default layer ``zorder`` for the resolved method.
 
         Parameters
         ----------
-        *args : list
-            The data to be plotted. Can be a single xarray or earthkit data object,
-            or separate x, y, z, u, v arguments.
-        methods : string or list, optional
-            The plot method(s) to apply.
-        style : earthkit.plots.styles.Style, optional
-            The Style to use for the data.
-        units : string or list, optional
-            Units to convert the data to.
-        **kwargs : dict
-            Additional arguments for the plot method(s).
+        data : xarray.DataArray or earthkit.data.core.Base
+            The data to plot.
+        style : earthkit.plots.styles.Style or str, optional
+            An explicit :class:`~earthkit.plots.styles.Style` to use, or the
+            name of a registered style. Defaults to ``"auto"``, which detects a
+            style automatically from the data metadata. Pass ``None`` to skip
+            style detection entirely.
+        units : str, optional
+            Target units for value conversion (e.g. ``"celsius"``). See
+            :doc:`/examples/examples/introduction/08-unit-conversion` for
+            examples.
+        **kwargs
+            Additional keyword arguments forwarded to the resolved plot method.
         """
         if not kwargs.pop("auto_style", True):
             warnings.warn("`auto_style` cannot be switched off for `quickplot`.")
@@ -2120,6 +2136,10 @@ class Subplot:
         original_data = data_list
         if not isinstance(data_list, earthkit.data.core.Base):
             data_list = earthkit.data.from_object(data_list)
+        # Expand multi-field wrappers (e.g. an ensemble DataArray) into a
+        # FieldList so each member is plotted individually
+        if not isinstance(data_list, earthkit.data.FieldList) and hasattr(data_list, "to_fieldlist"):
+            data_list = data_list.to_fieldlist()
 
         # Set up contour parameters
         if levels is not None:
@@ -2155,7 +2175,9 @@ class Subplot:
             else:
                 highlighted_data = data_list.sel(**highlight)
 
-            if highlighted_data is not None and bool(highlighted_data):
+            # len() works for both FieldLists and xarray objects, whereas
+            # bool() is ambiguous for multi-element arrays
+            if highlighted_data is not None and len(highlighted_data) > 0:
                 # Create highlight-specific kwargs
                 highlight_kwargs = highlight_kwargs or dict()
                 highlight_color = highlight_kwargs.pop("color", highlight_color)
@@ -2431,6 +2453,9 @@ class Subplot:
             ])
         else:
             return SubplotFormatter(self, unique=unique, axis=axis).format(string)
+
+    def _pre_render(self):
+        """Hook called by the figure before rendering; subclasses may create their axes or finalise layout."""
 
     def show(self):
         """Display the plot."""

@@ -534,8 +534,7 @@ Click the copy button next to any name to copy it for use in your code::
 
    <div class="ek-style-block" data-search="130 167 2 metre temperature 2t 500015 500016 air_temperature mean 2 metre temperature near-surface air temperature screen level temperature t temp_scrn temperature transparent-zero-blue"><div class="ek-style-entry"><div class="ek-style-left"><code class="ek-style-name">transparent-zero-blue</code></div><button class="ek-copy-btn" onclick="ekCopy(this, 'transparent-zero-blue')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg> Copy this style name</button></div>
 
-.. image:: _static/styles/transparent-zero-blue.png
-   :alt: colorbar preview
+*(Preview unavailable: data mapping points must start with x=0 and end with x=1)*
 
 .. raw:: html
 
@@ -1077,8 +1076,7 @@ Click the copy button next to any name to copy it for use in your code::
 
    <div class="ek-style-block" data-search="228001 atmosphere_convective_inhibition cin convective inhibition sh-grey-min50"><div class="ek-style-entry"><div class="ek-style-left"><code class="ek-style-name">sh-grey-min50</code></div><button class="ek-copy-btn" onclick="ekCopy(this, 'sh-grey-min50')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg> Copy this style name</button></div>
 
-.. image:: _static/styles/sh-grey-min50.png
-   :alt: colorbar preview
+*(Preview unavailable: data mapping points must start with x=0 and end with x=1)*
 
 .. raw:: html
 
@@ -1088,8 +1086,7 @@ Click the copy button next to any name to copy it for use in your code::
 
    <div class="ek-style-block" data-search="228001 atmosphere_convective_inhibition cin convective inhibition sh-grey-min100"><div class="ek-style-entry"><div class="ek-style-left"><code class="ek-style-name">sh-grey-min100</code></div><button class="ek-copy-btn" onclick="ekCopy(this, 'sh-grey-min100')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg> Copy this style name</button></div>
 
-.. image:: _static/styles/sh-grey-min100.png
-   :alt: colorbar preview
+*(Preview unavailable: data mapping points must start with x=0 and end with x=1)*
 
 .. raw:: html
 
@@ -1099,8 +1096,7 @@ Click the copy button next to any name to copy it for use in your code::
 
    <div class="ek-style-block" data-search="228001 atmosphere_convective_inhibition cin convective inhibition sh-grey-min200"><div class="ek-style-entry"><div class="ek-style-left"><code class="ek-style-name">sh-grey-min200</code></div><button class="ek-copy-btn" onclick="ekCopy(this, 'sh-grey-min200')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M7 7m0 2.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667z" /><path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" /></svg> Copy this style name</button></div>
 
-.. image:: _static/styles/sh-grey-min200.png
-   :alt: colorbar preview
+*(Preview unavailable: data mapping points must start with x=0 and end with x=1)*
 
 .. raw:: html
 
