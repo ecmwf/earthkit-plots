@@ -157,6 +157,8 @@ quiver:
   angles: xy
   pivot: middle
   scale: 1200
+curved_quiver:
+  density: 20
 scatter:
   s: 36
   edgecolors: black

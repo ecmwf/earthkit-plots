@@ -89,6 +89,7 @@ LAYER_ZORDERS = {
     "quiver": 3,
     "barbs": 3,
     "streamplot": 3,
+    "curved_quiver": 3,
 }
 
 
@@ -2002,6 +2003,63 @@ class Subplot:
             See the `matplotlib streamplot documentation
             <https://matplotlib.org/stable/api/_as_gen/matplotlib.axes.Axes.streamplot.html>`_
             for the full list of accepted arguments.
+        """
+
+    @schema.curved_quiver.apply()
+    @plot_vector(default_resolution=100)
+    def curved_quiver(self, *args, **kwargs):
+        """
+        Plot a vector field as curved arrows on the Subplot.
+
+        Each arrow starts at a seed point and follows the local flow. Its arc
+        length is proportional to the vector magnitude at the seed, using the
+        scale of a ``quiver`` with ``scale_units="width"``, so :meth:`quiverkey`
+        shows the length of a curved arrow of that magnitude.
+
+        The data are resampled onto a regular grid in the map projection (with
+        ``Bilinear(100)`` by default), and the vector components are rotated
+        into the projection's basis, so the arrows follow the flow on any
+        projection. With ``resample=None`` the arrows are traced in the
+        coordinates of the source data, which must then be a rectilinear grid.
+
+        Parameters
+        ----------
+        data : list, numpy.ndarray, xarray.DataArray, or earthkit.data.core.Base, optional
+            The data to plot. If None, x, y, u, and v must be provided.
+        x : str, list, numpy.ndarray, or xarray.DataArray, optional
+            The x values to plot. If data is provided, this is assumed to be the
+            name of a coordinate in the data. If None, data must be provided.
+        y : str, list, numpy.ndarray, or xarray.DataArray, optional
+            The y values to plot. If data is provided, this is assumed to be the
+            name of a coordinate in the data. If None, data must be provided.
+        u : str, list, numpy.ndarray, or xarray.DataArray, optional
+            The u values to plot. If data is provided, this is assumed to be the
+            name of a coordinate in the data. If None, data must be provided.
+        v : str, list, numpy.ndarray, or xarray.DataArray, optional
+            The v values to plot. If data is provided, this is assumed to be the
+            name of a coordinate in the data. If None, data must be provided.
+        style : earthkit.plots.styles.Style, optional
+            The Style to use for the plot. If None, a Style is automatically
+            generated based on the data.
+        units : str, optional
+            Target units for value conversion (e.g. ``"celsius"``). Unit
+            conversion relies on CF-compliant ``units`` metadata in the data.
+            See :doc:`/examples/examples/introduction/08-unit-conversion` for
+            examples.
+        resample : earthkit.plots.resample.Resample, optional
+            How to resample the data. Default is ``Bilinear(100)``.
+        density : int or tuple of int, optional
+            The number of arrows, as a ``n`` by ``n`` (or ``(nx, ny)``) lattice
+            of seed points. Default is 20.
+        scale : float, optional
+            Vector magnitude per axes width, as in ``quiver`` with
+            ``scale_units="width"``. By default it is chosen so that an arrow
+            at the 90th-percentile speed spans about one lattice cell, and the
+            fastest arrow at most about 1.5 cells, so that arrows do not
+            overlap. A smaller ``scale`` makes longer arrows.
+        **kwargs
+            Additional keyword arguments passed to
+            :func:`earthkit.plots.plottypes.curved_quiver.curved_quiver`.
         """
 
     @schema.barbs.apply()

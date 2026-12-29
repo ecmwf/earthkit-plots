@@ -169,6 +169,7 @@ nbsphinx_thumbnails = {
     "examples/examples/vectors/vectors-basic-barbs": "_static/thumbnails/vectors-basic-barbs.png",
     "examples/examples/vectors/vectors-basic-quiver": "_static/thumbnails/vectors-basic-quiver.png",
     "examples/examples/vectors/vectors-streamplot": "_static/thumbnails/vectors-streamplot.png",
+    "examples/examples/vectors/vectors-curved-quiver": "_static/thumbnails/vectors-curved-quiver.png",
     "examples/examples/vectors/vectors-subsampling": "_static/thumbnails/vectors-subsampling.png",
     "examples/examples/vectors/vectors-regridding": "_static/thumbnails/vectors-regridding.png",
     "examples/examples/vectors/vectors-styles": "_static/thumbnails/vectors-styles.png",
@@ -310,4 +311,5 @@ html_theme_options = {
 
 def setup(app):
     from earthkit_packages import _write_earthkit_packages_js
+
     app.connect("builder-inited", lambda app: _write_earthkit_packages_js(app, ek_branch))

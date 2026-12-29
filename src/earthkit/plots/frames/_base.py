@@ -30,6 +30,7 @@ DATA_METHODS = frozenset({
     "quiver",
     "barbs",
     "streamplot",
+    "curved_quiver",
     "quickplot",
 })
 
