@@ -28,6 +28,7 @@ from earthkit.plots.quickplot import (
     choropleth,
     contour,
     contourf,
+    curved_quiver,
     grid_cells,
     grid_points,
     pcolormesh,
@@ -53,6 +54,7 @@ __all__ = [
     "spaghetti",
     "quiver",
     "streamplot",
+    "curved_quiver",
     "barbs",
     "quickplot",
 ]

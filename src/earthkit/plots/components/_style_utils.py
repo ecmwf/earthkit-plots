@@ -154,7 +154,7 @@ def configure_style(
     # Determine style class from method name.
     if method_name.startswith("contour"):
         style_class = Contour
-    elif method_name in ("quiver", "barbs"):
+    elif method_name in ("quiver", "barbs", "curved_quiver"):
         style_class = Quiver
     else:
         style_class = Style

@@ -33,6 +33,19 @@ def test_quiver():
 
 @pytest.mark.mpl_image
 @pytest.mark.mpl_image_compare(style=schema.to_stylesheet())
+def test_curved_quiver_with_quiverkey():
+    data = ekd.from_source("sample", "storm_ophelia_wind_850.grib")
+    chart = ekp.Map(domain=[-20, 5, 40, 60])
+    chart.curved_quiver(data)
+    chart.quiverkey()
+    chart.coastlines()
+    chart.land()
+    chart.gridlines()
+    return chart.fig
+
+
+@pytest.mark.mpl_image
+@pytest.mark.mpl_image_compare(style=schema.to_stylesheet())
 def test_barbs():
     data = ekd.from_source("sample", "storm_ophelia_wind_850.grib")
     chart = ekp.Map(domain=[-20, 5, 40, 60])

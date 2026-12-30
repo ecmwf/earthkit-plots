@@ -747,6 +747,17 @@ def streamplot(*args, domain=None, crs=None, **kwargs):
     return _single_map_function("streamplot", args, domain, crs, kwargs)
 
 
+def curved_quiver(*args, domain=None, crs=None, **kwargs):
+    """
+    Plot wind / vector data as curved arrows on a map.
+
+    Equivalent to creating a single-panel Map and calling ``curved_quiver`` on it.
+    Accepts all the same arguments as
+    :meth:`~earthkit.plots.components.subplots.Subplot.curved_quiver`.
+    """
+    return _single_map_function("curved_quiver", args, domain, crs, kwargs)
+
+
 def barbs(*args, domain=None, crs=None, **kwargs):
     """
     Plot wind barbs on a map.

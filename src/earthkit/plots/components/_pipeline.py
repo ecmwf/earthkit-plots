@@ -92,7 +92,7 @@ def _infer_plot_context(subplot: Any, method_name: str) -> PlotContext:
 
     is_map = isinstance(subplot, Map)
     is_1d = method_name in ("line", "scatter", "bar", "barh", "plot", "stripes")
-    is_vector = method_name in ("quiver", "barbs", "streamplot")
+    is_vector = method_name in ("quiver", "barbs", "streamplot", "curved_quiver")
 
     if is_map:
         if is_vector:
@@ -937,6 +937,90 @@ def _vector_name(source: Any) -> str | None:
     return vector_name(*names, height=height)
 
 
+def _is_angular_crs(crs: Any) -> bool:
+    """Whether the x/y axes of *crs* are angles in degrees (longitude/latitude)."""
+    import cartopy.crs as ccrs
+
+    if not isinstance(crs, ccrs.CRS):
+        return False
+    return bool(crs.is_geodetic() or isinstance(crs, (ccrs.PlateCarree, ccrs.RotatedPole)))
+
+
+def _normalise_direction(du: np.ndarray, dv: np.ndarray, speed: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Rescale the direction ``(du, dv)`` to the length *speed* (zero where it has no direction)."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        length = np.hypot(du, dv)
+        factor = np.where(length > 0, speed / length, 0.0)
+        out_u, out_v = du * factor, dv * factor
+    bad = ~(np.isfinite(out_u) & np.isfinite(out_v) & np.isfinite(speed))
+    return np.where(bad, np.nan, out_u), np.where(bad, np.nan, out_v)
+
+
+def _source_direction(
+    lat: np.ndarray | None, u: np.ndarray, v: np.ndarray, speed: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Direction of physical components ``(u, v)`` in the source coordinates.
+
+    For angular source coordinates (*lat* in degrees given) a displacement of
+    ``(u, v)`` metres corresponds to ``(u / cos(lat), v)`` in degree space.
+    The result has the length *speed*, so that near-polar nodes do not dominate
+    when the direction field is interpolated.
+    """
+    if lat is None:
+        return _normalise_direction(u, v, speed)
+    cos_lat = np.maximum(np.cos(np.radians(lat)), 1e-6)
+    return _normalise_direction(u / cos_lat, v, speed)
+
+
+def _rotate_to_target_basis(
+    x: np.ndarray,
+    y: np.ndarray,
+    u: np.ndarray,
+    v: np.ndarray,
+    speed: np.ndarray,
+    source_crs: Any,
+    target_crs: Any,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Convert physical components on a grid regular in *target_crs* into its basis.
+
+    ``x`` and ``y`` are 2-D coordinates in *target_crs*. Each point is projected
+    back into *source_crs*, where the source-coordinate direction of the vector
+    is built (see :func:`_source_direction`) and then rotated into the basis of
+    *target_crs* with :meth:`cartopy.crs.Projection.transform_vectors`. The
+    rotated direction has the length *speed*.
+    """
+    with np.errstate(invalid="ignore", divide="ignore"):
+        pts = source_crs.transform_points(target_crs, x, y)
+    xs, ys = pts[..., 0], pts[..., 1]
+    valid = np.isfinite(xs) & np.isfinite(ys) & np.isfinite(u) & np.isfinite(v)
+    xs = np.where(valid, xs, 0.0)
+    ys = np.where(valid, ys, 0.0)
+    lat = ys if _is_angular_crs(source_crs) else None
+    du, dv = _source_direction(lat, np.where(valid, u, 0.0), np.where(valid, v, 0.0), np.where(valid, speed, 0.0))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ru, rv = target_crs.transform_vectors(source_crs, xs, ys, du, dv)
+    ru, rv = _normalise_direction(np.asarray(ru, dtype=float), np.asarray(rv, dtype=float), speed)
+    return np.where(valid, ru, np.nan), np.where(valid, rv, np.nan)
+
+
+def _rectilinear_axes(x: np.ndarray, y: np.ndarray, shape: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """Return 1-D axes of a rectilinear grid, or raise a ValueError advising to resample."""
+    advice = (
+        "curved_quiver with resample=None needs a rectilinear grid (1-D x and y, or an "
+        "np.meshgrid of them) with 2-D components. Use the default resample (e.g. resample=Bilinear(100)) "
+        "for other grids."
+    )
+    if x.ndim == 2 and y.ndim == 2:
+        if not (np.allclose(x, x[0, :]) and np.allclose(y.T, y[:, 0])):
+            raise ValueError(advice)
+        x, y = x[0, :], y[:, 0]
+    if x.ndim != 1 or y.ndim != 1 or shape != (y.size, x.size):
+        raise ValueError(advice)
+    return x, y
+
+
 def extract_plottables_vector_2D(
     subplot: Any,
     method_name: str,
@@ -1128,10 +1212,19 @@ def extract_plottables_vector_2D(
         )
 
     # Step 9: Apply resampling independently to u and v.
+    is_curved = method_name == "curved_quiver"
+    speed_values = None
+    regridded = False
     if resample is not None:
         import cartopy.crs as ccrs
 
         from earthkit.plots.resample import Resample, Unstructured, _PixelSampler
+
+        if is_curved and not isinstance(resample, _PixelSampler):
+            raise ValueError(
+                "curved_quiver supports pixel-sampling resamples such as Bilinear or Nearest, or resample=None "
+                f"for rectilinear data; got {type(resample).__name__}."
+            )
 
         if isinstance(resample, _PixelSampler) and hasattr(subplot, "crs"):
             from earthkit.plots.resample.reproject import reproject_to_grid
@@ -1174,6 +1267,16 @@ def extract_plottables_vector_2D(
                 ny=ny,
             )
             kwargs["transform"] = target_crs
+            regridded = True
+
+            if is_curved:
+                # The regridded components are physical (u, v) at points of a
+                # grid that is regular in the map projection: rotate them into
+                # the projection's basis and keep the speed separate.
+                speed_values = np.hypot(u_values, v_values)
+                u_values, v_values = _rotate_to_target_basis(
+                    x_values, y_values, u_values, v_values, speed_values, data_crs, target_crs
+                )
 
         elif isinstance(resample, Unstructured):
             x_values, y_values, u_values = resample.apply(
@@ -1193,11 +1296,25 @@ def extract_plottables_vector_2D(
         elif isinstance(resample, Resample):
             x_values, y_values, u_values, v_values = resample.apply(x_values, y_values, u_values, v_values)
 
+    # Step 9b: curved_quiver traces in the coordinates of the data it is given.
+    # Without regridding that is the source grid, so build the source-coordinate
+    # direction (no rotation; a geographic source needs u / cos(lat)).
+    if is_curved and not regridded:
+        x_1d, y_1d = _rectilinear_axes(np.asarray(x_values), np.asarray(y_values), np.shape(u_values))
+        u_values = np.ma.filled(np.ma.asarray(u_values, dtype=float), np.nan)
+        v_values = np.ma.filled(np.ma.asarray(v_values, dtype=float), np.nan)
+        speed_values = np.hypot(u_values, v_values)
+        lat = np.broadcast_to(y_1d[:, None], u_values.shape) if _is_angular_crs(kwargs.get("transform")) else None
+        x_values, y_values = x_1d, y_1d
+        u_values, v_values = _source_direction(lat, u_values, v_values, speed_values)
+
     # Step 10: Build the argument list for the plotting method.
     plot_args = [x_values, y_values, u_values, v_values]
+    if speed_values is not None:
+        kwargs["speed"] = speed_values
 
-    # Optionally colour by wind speed (magnitude).
-    if colors:
+    # Optionally colour by wind speed (magnitude); curved_quiver gets it via ``speed``.
+    if colors and not is_curved:
         magnitude = source.z.values if source.z else np.sqrt(u_values**2 + v_values**2)
         plot_args.append(magnitude)
 
@@ -1613,10 +1730,12 @@ def plot_2D(method_name=None, extract_domain=False, default_resample=None):
     return decorator
 
 
-def plot_vector(method_name=None, extract_domain=False):
+def plot_vector(method_name=None, extract_domain=False, default_resolution=40):
     import functools
 
     from earthkit.plots.resample import Bilinear
+
+    default_resample = Bilinear(default_resolution)
 
     def decorator(method):
         @functools.wraps(method)
@@ -1631,7 +1750,7 @@ def plot_vector(method_name=None, extract_domain=False):
             style=None,
             units=None,
             auto_style=False,
-            resample=Bilinear(40),
+            resample=default_resample,
             **kwargs,
         ):
             extract_plottables_vector_2D(

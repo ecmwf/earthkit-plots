@@ -619,6 +619,59 @@ class Style:
             mappable.norm = None
         return mappable
 
+    def curved_quiver(self, ax, x, y, u, v, *, speed=None, **kwargs):
+        """
+        Plot curved quiver arrows using this `Style`.
+
+        Parameters
+        ----------
+        ax : matplotlib.axes.Axes
+            The axes on which to plot the data.
+        x : numpy.ndarray
+            The x coordinates of the data to be plotted.
+        y : numpy.ndarray
+            The y coordinates of the data to be plotted.
+        u : numpy.ndarray
+            The u-component of the direction field.
+        v : numpy.ndarray
+            The v-component of the direction field.
+        speed : numpy.ndarray, optional
+            The vector magnitude, which sets the arrow lengths and the colours.
+            Defaults to ``hypot(u, v)``.
+        **kwargs
+            Any additional arguments accepted by
+            :func:`earthkit.plots.plottypes.curved_quiver.curved_quiver`.
+        """
+        from earthkit.plots.plottypes.curved_quiver import curved_quiver
+
+        if self.extend is not None or kwargs.get("extend") is not None:
+            raise ValueError(
+                "'extend' is not supported for curved_quiver styles. Remove 'extend' from your Style definition."
+            )
+        kwargs = {**self._kwargs, **kwargs}
+        coloured = False
+        if self._colors:
+            magnitude = np.hypot(u, v) if speed is None else speed
+            kwargs = {**self.to_quiver_kwargs(magnitude), **kwargs}
+            if kwargs.get("cmap") and kwargs.get("norm"):
+                kwargs["color"] = magnitude
+                coloured = True
+            else:
+                kwargs.pop("cmap", None)
+                kwargs.pop("norm", None)
+        mappable = curved_quiver(ax, x, y, u, v, speed=speed, **kwargs)
+        if coloured:
+            # Make the artist itself a mappable (sharing the colormap, norm and
+            # array of its shafts), so legends and colourbars find it.
+            mappable.set_cmap(mappable.lines.get_cmap())
+            mappable.norm = mappable.lines.norm
+            mappable.set_array(mappable.lines.get_array())
+        else:
+            # Mark as non-coloured so colorbar is skipped
+            mappable.cmap = None
+            mappable.norm = None
+        return mappable
+
     def barbs(self, ax, x, y, u, v, *args, **kwargs):
         if self.extend is not None or kwargs.get("extend") is not None:
             raise ValueError("'extend' is not supported for barbs styles. Remove 'extend' from your Style definition.")
@@ -1605,7 +1658,7 @@ def get_style_class(method: str) -> type[Style]:
     type[Style]
         The default `Style` class for the given plotting method.
     """
-    if method in ["quiver"]:
+    if method in ["quiver", "curved_quiver"]:
         return Quiver
     elif method in ["barbs"]:
         return Vector
